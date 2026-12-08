@@ -17,6 +17,11 @@
 
 Vercel: account **cb-dharani**, projects `cricbuzz-live-tab` and `cricbuzz-live-tab-moments`, public.
 
+**GitHub (8 Dec): https://github.com/cb-dharani/cricbuzz-live-tab** — private, branch `main`, the whole project folder.
+Vercel projects are NOT connected to it (each build deploys from its own folder with the CLI, as before); commit + push after
+each deploy. Left out by the root `.gitignore`: `.vercel/` + `.env*` (CLI links / OIDC tokens), `node_modules/`, `.venv/`,
+`motion-studio/out/` (rendered videos) and `motion-studio/x-launch/3d/packs/` (268 MB third-party pack, over GitHub's limit).
+
 ## Folders (`/Users/dharanitharan.r/Projects/work/feature launch/`)
 | Path | Contents |
 |---|---|
