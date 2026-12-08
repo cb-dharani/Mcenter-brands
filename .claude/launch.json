@@ -1,0 +1,75 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "live-tab",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "live-tab/.devserver.py",
+        "4310",
+        "live-tab"
+      ],
+      "port": 4310
+    },
+    {
+      "name": "live-tab-moments",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "live-tab-moments/.devserver.py",
+        "4311",
+        "live-tab-moments"
+      ],
+      "port": 4311
+    },
+    {
+      "name": "live-tab-v2",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "live-tab-v2/.devserver.py",
+        "4312",
+        "live-tab-v2"
+      ],
+      "port": 4312
+    },
+    {
+      "name": "live-tab-handoff",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "live-tab-handoff/.devserver.py",
+        "4313",
+        "live-tab-handoff"
+      ],
+      "port": 4313
+    },
+    {
+      "name": "live-tab-brand",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "live-tab-brand/.devserver.py",
+        "4314",
+        "live-tab-brand"
+      ],
+      "port": 4314
+    },
+    {
+      "name": "live-tab-brand-directions",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "live-tab-brand-directions/.devserver.py",
+        "4315",
+        "live-tab-brand-directions"
+      ],
+      "port": 4315
+    },
+    {
+      "name": "live-tab-duracell",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "live-tab-duracell/.devserver.py",
+        "4316",
+        "live-tab-duracell"
+      ],
+      "port": 4316
+    }
+  ]
+}

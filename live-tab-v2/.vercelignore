@@ -1,0 +1,4 @@
+.devserver.py
+.vercel
+.env.local
+.env*

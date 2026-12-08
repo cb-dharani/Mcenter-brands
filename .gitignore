@@ -1,0 +1,15 @@
+# Secrets — Vercel CLI links and OIDC tokens (one per deployed folder)
+.vercel/
+.env*
+
+# OS
+.DS_Store
+
+# Installed dependencies (reinstall from package.json / requirements)
+node_modules/
+.venv/
+__pycache__/
+
+# Retired motion-studio: rendered videos (regenerable) and a 268 MB third-party asset pack (over GitHub's 100 MB limit)
+motion-studio/out/
+motion-studio/x-launch/3d/packs/

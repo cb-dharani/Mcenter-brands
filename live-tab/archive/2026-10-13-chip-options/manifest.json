@@ -1,0 +1,8 @@
+{
+  "name": "Cricbuzz Live Tab prototype",
+  "short_name": "Live Tab",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#00B48A"
+}

@@ -1,0 +1,402 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tapri — the benches</title>
+<style>
+  @font-face { font-family: 'JBM'; src: url('JetBrainsMono.ttf'); font-weight: 100 800; }
+  html, body { margin: 0; background: #111; }
+  canvas#out { display: block; width: 1080px; height: 1920px; }
+  body.play canvas#out { width: auto; height: 100vh; margin: 0 auto; }
+</style>
+</head>
+<body>
+<canvas id="out" width="1080" height="1920"></canvas>
+<script src="riso.js"></script>
+<script src="puppet.js"></script>
+<script>
+// ============================================================================
+// THE TAPRI, take 2 — one-point perspective down two benches to the TV.
+// 0.0  tight on the TV: the ball, the stumps fly            (hook)
+// 0.5  the camera pulls back down the room: five friends frozen, staring
+// 1.3  they swing round to face each other — and it starts
+// ============================================================================
+const WX = 1.4, HY = 3.0, ZB = 6.2;            // room half-width, height, back wall
+const TV = { x0: -.62, x1: .62, y0: 2.1, y1: 2.8, z: ZB - .02 };
+// clip against the near plane in camera space, then project (Sutherland–Hodgman, one plane)
+function clipNear(pts, zn = .12) {
+  const C = pts.map(toCam), out = [];
+  for (let i = 0; i < C.length; i++) { const a = C[i], b = C[(i + 1) % C.length], ia = a[2] >= zn, ib = b[2] >= zn;
+    if (ia) out.push(a); if (ia !== ib) { const k = (zn - a[2]) / (b[2] - a[2]); out.push([lerp(a[0], b[0], k), lerp(a[1], b[1], k), zn]); } }
+  return out.map(q => [CAM.cx + CAM.f * q[0] / q[2], CAM.cy - CAM.f * q[1] / q[2], q[2]]);
+}
+const poly3 = (pts, inks, o = {}) => { const P = clipNear(pts); if (P.length < 3) return null; F(P, inks, o); return P; };
+const line3 = (a, b, w, seed, ink = 'K', tint = 1) => { const A = P3(a), B = P3(b); S([A, B], w, seed, ink, tint); };
+
+// ---------- the room ----------
+function room(t) {
+  // ceiling, walls, floor
+  poly3([[-WX, HY, .3], [WX, HY, .3], [WX, HY, ZB], [-WX, HY, ZB]], { Y: .08 }, { line: false });
+  poly3([[-WX, 0, .3], [-WX, HY, .3], [-WX, HY, ZB], [-WX, 0, ZB]], { Y: .1, R: .03 }, { line: false });
+  poly3([[WX, 0, .3], [WX, HY, .3], [WX, HY, ZB], [WX, 0, ZB]], { Y: .1, R: .03 }, { line: false });
+  poly3([[-WX, 0, ZB], [WX, 0, ZB], [WX, HY, ZB], [-WX, HY, ZB]], { Y: .12 }, { line: false });
+  // teal wainscot on all three walls + dado rail
+  for (const sd of [-1, 1]) poly3([[sd * WX, 0, .3], [sd * WX, 1.05, .3], [sd * WX, 1.05, ZB], [sd * WX, 0, ZB]], { T: .55, B: .1 }, { line: false });
+  poly3([[-WX, 0, ZB], [WX, 0, ZB], [WX, 1.05, ZB], [-WX, 1.05, ZB]], { T: .55, B: .1 }, { line: false });
+  for (const sd of [-1, 1]) line3([sd * WX, 1.05, .4], [sd * WX, 1.05, ZB], 5, 'dado' + sd);
+  line3([-WX, 1.05, ZB], [WX, 1.05, ZB], 4, 'dadoB');
+  for (const [a, b] of [[[-WX, HY, ZB], [-WX, 0, ZB]], [[WX, HY, ZB], [WX, 0, ZB]], [[-WX, HY, .4], [-WX, HY, ZB]], [[WX, HY, .4], [WX, HY, ZB]], [[-WX, 0, .4], [-WX, 0, ZB]], [[WX, 0, .4], [WX, 0, ZB]]]) line3(a, b, 3.4, 'edge' + a.join() + b.join());
+  // checkerboard floor
+  const T0 = .4;
+  for (let i = 0; i < 9; i++) for (let j = 1; j < 18; j++) { if ((i + j) % 2) continue; const x0 = -WX + i * T0, z0 = j * T0; const P = [[x0, 0, z0], [x0 + T0, 0, z0], [x0 + T0, 0, Math.min(ZB, z0 + T0)], [x0, 0, Math.min(ZB, z0 + T0)]].map(P3); if (z0 >= ZB) continue; O(P, 'K', .8); }
+  // left wall: tall windows onto the dusk street
+  for (let w = 0; w < 3; w++) {
+    const z0 = 1.2 + w * 1.6, z1 = z0 + 1.2, y0 = 1.2, y1 = 2.5;
+    const win = [[-WX, y0, z0], [-WX, y1, z0], [-WX, y1, z1], [-WX, y0, z1]];
+    const P = poly3(win, { B: .9, K: .1 }, { lw: 4, seed: 'win' + w });
+    if (!P) continue;
+    vgrad(P, 'R', P3([-WX, 1.6, z0])[1], P3([-WX, 1.2, z0])[1], 0, .55);
+    // rooftops across the street + lit windows
+    const rf = mulberry32(30 + w); let zz = z0; const roof = [[-WX, y0, z0]];
+    while (zz < z1) { const h = 1.45 + rf() * .45; roof.push([-WX, h, zz]); zz += .25 + rf() * .3; roof.push([-WX, h, Math.min(zz, z1)]); }
+    roof.push([-WX, y0, z1]); poly3(roof, { B: 1, K: .45 }, { line: false });
+    for (let k = 0; k < 4; k++) { const wz = z0 + .1 + rf() * (z1 - z0 - .25), wy = 1.25 + rf() * .25; poly3([[-WX, wy, wz], [-WX, wy + .07, wz], [-WX, wy + .07, wz + .06], [-WX, wy, wz + .06]], { Y: .95, R: .2 }, { line: false }); }
+    line3([-WX, (y0 + y1) / 2, z0], [-WX, (y0 + y1) / 2, z1], 4, 'mull' + w); line3([-WX, y0, (z0 + z1) / 2], [-WX, y1, (z0 + z1) / 2], 4, 'mullv' + w);
+  }
+  // right wall: the big café mirror, a menu board, a calendar
+  const mir = poly3([[WX, 1.25, 1.4], [WX, 2.45, 1.4], [WX, 2.45, 3.2], [WX, 1.25, 3.2]], { B: .22, T: .1 }, { lw: 5, seed: 'mirror' });
+  if (mir) hatchClip(mir, null, 'B', .25, 14);
+  const menu = poly3([[WX, 1.4, 3.6], [WX, 2.35, 3.6], [WX, 2.35, 4.5], [WX, 1.4, 4.5]], { K: .88, T: .2 }, { lw: 4, seed: 'menu' });
+  if (menu) for (let i = 0; i < 5; i++) { const a = P3([WX, 2.18 - i * .16, 3.7]), b = P3([WX, 2.18 - i * .16, 4.25]); S([a, b], 4, 'chalk' + i, 'K', 0); each(c => { c.globalCompositeOperation = 'destination-out'; c.lineWidth = 5; c.lineCap = 'round'; c.strokeStyle = 'rgba(0,0,0,.85)'; c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); }); }
+  // back wall: clock, a framed team photo, TV
+  const ck = P3([-.98, 2.45, ZB]); F(ell(ck[0], ck[1], pxr(.2, ck[2]), pxr(.2, ck[2]), 30), {}, { lw: 3, seed: 'clock' }); S([ck, [ck[0] + pxr(.1, ck[2]) * .3, ck[1] - pxr(.13, ck[2])]], 3, 'ch1'); S([ck, [ck[0] + pxr(.11, ck[2]), ck[1] + pxr(.03, ck[2])]], 3, 'ch2');
+  const ph = poly3([[.82, 2.2, ZB], [1.22, 2.2, ZB], [1.22, 2.6, ZB], [.82, 2.6, ZB]], { R: .5, Y: .5, B: .3 }, { lw: 3, seed: 'photo' });
+  if (ph) poly3([[.87, 2.25, ZB], [1.17, 2.25, ZB], [1.17, 2.55, ZB], [.87, 2.55, ZB]], { B: .5, Y: .2 }, { lw: 1.6, seed: 'photo-in' });
+  // a doorway to the kitchen, bead curtain
+  const door = poly3([[-1.3, 0, ZB], [-.78, 0, ZB], [-.78, 1.95, ZB], [-1.3, 1.95, ZB]], { K: .55, B: .4 }, { lw: 3.5, seed: 'door' });
+  if (door) for (let i = 0; i < 8; i++) { const x = -1.27 + i * .066; const a = P3([x, 1.93, ZB]), b = P3([x + Math.sin(t * 2 + i) * .01, .3, ZB]); S([a, b], 2.4, 'bead' + i, 'R', .9); }
+  // tube lights + glow
+  for (const z of [2.2, 4.6]) { const a = P3([-.55, HY - .04, z]), b = P3([.55, HY - .04, z]); glow((a[0] + b[0]) / 2, a[1] + 40, pxr(1.6, a[2]), 'Y', .22); S([a, b], pxr(.05, a[2]), 'tube' + z, 'K', 1); S([a, b], pxr(.03, a[2]), 'tubeL' + z, 'K', 0); each(c => { c.globalCompositeOperation = 'destination-out'; c.lineWidth = pxr(.03, a[2]); c.lineCap = 'round'; c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); }); }
+  // ceiling fan, turning
+  const fz = 3.4, hub = [0, HY - .4, fz]; line3([0, HY, fz], hub, pxr(.03, P3(hub)[2]), 'rod');
+  for (let i = 0; i < 3; i++) { const a = t * 7 + i * TAU / 3, tip = [Math.cos(a) * .7, HY - .4, fz + Math.sin(a) * .7], s1 = [Math.cos(a + .14) * .18, HY - .4, fz + Math.sin(a + .14) * .18], s2 = [Math.cos(a - .14) * .18, HY - .4, fz + Math.sin(a - .14) * .18];
+    poly3([hub, s1, [Math.cos(a + .05) * .7, HY - .4, fz + Math.sin(a + .05) * .7], tip, s2], { K: .7, B: .3 }, { lw: 2, seed: 'blade' + i }); }
+  const H0 = P3(hub); F(ell(H0[0], H0[1], pxr(.1, H0[2]), pxr(.05, H0[2]), 20), { K: .85 }, { lw: 2.4, seed: 'hub' });
+  // bunting strung across the room
+  for (const [z, sag, seed] of [[2.7, .3, 4], [4.4, .26, 7]]) {
+    const pts = []; for (let i = 0; i <= 10; i++) { const x = -WX + i * WX * .2; pts.push([x, HY - .1 - Math.sin(i / 10 * Math.PI) * sag, z]); }
+    S(catmull(pts.map(P3), false), 2, 'bunt' + seed);
+    const cols = [{ R: 1 }, { Y: 1 }, { T: 1 }, { B: 1 }];
+    for (let i = 0; i < 10; i++) { const a = pts[i], b = pts[i + 1], m = v3.lerp(a, b, .5), sw = Math.sin(t * 2.6 + i + seed) * .02; poly3([[a[0] + .04, a[1], z], [b[0] - .04, b[1], z], [m[0] + sw, m[1] - .22, z + sw]], cols[(i + seed) % 4], { lw: 2, seed: 'flag' + seed + i }); }
+  }
+}
+
+// ---------- the TV: a proper broadcast ----------
+function tvSet(t) {
+  const A = P3([TV.x0 - .04, TV.y1 + .04, TV.z]), B = P3([TV.x1 + .04, TV.y1 + .04, TV.z]), C = P3([TV.x1 + .04, TV.y0 - .04, TV.z]), D = P3([TV.x0 - .04, TV.y0 - .04, TV.z]);
+  line3([0, TV.y0 - .05, ZB], [0, TV.y0 - .2, ZB], 8, 'tvmount');
+  F([A, B, C, D], { K: .95 }, { lw: 4, seed: 'tv' });
+  const tl = P3([TV.x0, TV.y1, TV.z]), tr = P3([TV.x1, TV.y1, TV.z]), bl = P3([TV.x0, TV.y0, TV.z]);
+  // local broadcast space: 400 × 225
+  const sx = (tr[0] - tl[0]) / 400, sy = (bl[1] - tl[1]) / 225, prev = XF;
+  XF = [sx, (tr[1] - tl[1]) / 400, (bl[0] - tl[0]) / 225, sy, tl[0], tl[1]];
+  broadcast(t);
+  XF = prev;
+  glow((tl[0] + tr[0]) / 2, (tl[1] + bl[1]) / 2, pxr(2.4, tl[2]), 'B', .2);
+}
+function broadcast(t) {
+  const sc = rect(0, 0, 400, 225);
+  F(sc, { T: .8, Y: .35 }, { line: false });
+  // stands + crowd
+  F(rect(0, 0, 400, 70), { B: .78, R: .18 }, { line: false });
+  const cr = mulberry32(7); for (let i = 0; i < 140; i++) { const x = cr() * 400, y = 6 + cr() * 58, j = Math.sin(t * 14 + i) * (t > .45 && t < 2 ? 2.5 : .6); O(ell(x, y + j, 3.2, 3.2, 6), cr() > .5 ? 'Y' : 'R', .95); }
+  // the pitch, end-on from behind the bowler
+  F([[168, 225], [232, 225], [214, 70], [186, 70]], { Y: .55, R: .16 }, { line: false });
+  S([[176, 196], [224, 196]], 2, 'crease1', 'K', 0); each(c => { c.globalCompositeOperation = 'destination-out'; c.lineWidth = 2.4; c.beginPath(); c.moveTo(178, 196); c.lineTo(222, 196); c.moveTo(188, 92); c.lineTo(212, 92); c.stroke(); });
+  // the delivery
+  const hit = .42, k = clamp((t - hit) / .5);
+  if (t < hit) { const u = clamp(t / hit), bx = 200 + Math.sin(u * 3) * 3, by = lerp(214, 96, u) - (u < .7 ? Math.sin(u / .7 * Math.PI) * 26 : Math.sin((u - .7) / .3 * Math.PI) * 8); F(ell(bx, by, lerp(5, 2.6, u), lerp(5, 2.6, u), 10), { R: 1 }, { line: false }); }
+  // stumps behind the batsman: fly on contact
+  for (let i = 0; i < 3; i++) {
+    const e = eOut(k), a = (i - 1) * .9 * e + (i === 1 ? -.5 * e : 0) + (i - 1) * .03, x = 200 + (i - 1) * 4 + (i - 1) * 46 * e + (i === 1 ? 8 * e : 0), y = 90 - 30 * Math.sin(Math.min(1, k * 1.4) * Math.PI) * (i === 1 ? 1.2 : .8) + 14 * k * k;
+    F(capsule([x - Math.sin(a) * 15, y + Math.cos(a) * 15], [x + Math.sin(a) * 15, y - Math.cos(a) * 15], 1.7, 1.7, 4), { Y: .1 }, { lw: 1.2, seed: 'stump' + i });
+  }
+  for (const [d, sd] of [[0, -1], [1, 1]]) { const e = eOut(k); const x = 198 + sd * 4 + sd * 70 * e, y = 76 - 52 * Math.sin(Math.min(1, k * 1.2) * Math.PI) + 30 * k * k; F(capsule([x - 4, y], [x + 4, y + sd * 2 * e], 1.4, 1.4, 4), { Y: .3 }, { lw: 1, seed: 'bail' + d }); }
+  if (t > hit && t < hit + .2) { for (let i = 0; i < 9; i++) { const a = TAU * i / 9, r0 = 16, r1 = 16 + 30 * eOut((t - hit) / .2); S([[200 + Math.cos(a) * r0, 86 + Math.sin(a) * r0], [200 + Math.cos(a) * r1, 86 + Math.sin(a) * r1]], 2.2, 'impact' + i, 'Y', 1); } }
+  // the batsman: India blue, pads, helmet with grille, bat — turns to look at the wreckage
+  const look = eIO(seg(t, .55, .9)), slump = eIO(seg(t, .9, 1.6)), walk = seg(t, 1.8, 6) * 60;
+  const bxp = 214 - walk, byp = 150;
+  const by0 = byp + slump * 4;
+  F(capsule([bxp - 8, by0 + 20], [bxp - 10, by0 + 58], 7, 6), { B: .1 }, { lw: 1.6, seed: 'padL' }); F(capsule([bxp + 8, by0 + 20], [bxp + 9, by0 + 58], 7, 6), { B: .1 }, { lw: 1.6, seed: 'padR' });
+  for (const sd of [-1, 1]) for (let r = 0; r < 4; r++) S([[bxp + sd * 9 - 5, by0 + 26 + r * 8], [bxp + sd * 9 + 5, by0 + 26 + r * 8]], .9, 'padl' + sd + r, 'K', .6);
+  F(catmull([[bxp - 18, by0 - 20], [bxp + 18, by0 - 22], [bxp + 16, by0 + 22], [bxp - 16, by0 + 24]]), { B: 1, K: .1 }, { lw: 1.8, seed: 'jersey' });
+  S([[bxp - 16, by0 + 2], [bxp + 16, by0]], 1.6, 'jstripe', 'Y', 1);
+  const bat = [[bxp + 14, by0 + 4], [bxp + 30 - slump * 6, by0 + 46 + slump * 6]];
+  F(capsule(bat[0], bat[1], 2.4, 4.6, 6), { Y: .55, R: .2 }, { lw: 1.4, seed: 'bat' });
+  F(capsule([bxp + 14, by0 - 14], [bxp + 16, by0 + 6], 4.6, 4, 6), { B: 1 }, { lw: 1.4, seed: 'armB' });
+  const hx = bxp + look * -4, hy = by0 - 34 + slump * 3;
+  F(ell(hx, hy, 11, 12, 18), { B: 1, K: .3 }, { lw: 1.6, seed: 'helmet' });
+  if (look < .5) { for (let g = 0; g < 3; g++) S([[hx - 7, hy + 2 + g * 3], [hx + 7, hy + 2 + g * 3]], 1, 'grill' + g, 'K', .9); F(ell(hx, hy + 9, 8, 3, 10), {}, { lw: .8, seed: 'chinp' }); }
+  else { F(ell(hx, hy - 1, 10, 10, 16), { B: 1, K: .45 }, { lw: 1.4, seed: 'helmback' }); }
+  // graphics: score bug, then the WICKET bar wipes in
+  F([[10, 10], [118, 10], [118, 30], [10, 30]], { K: .92 }, { line: false });
+  knockText(t > .9 ? 'IND 156/4' : 'IND 156/3', 16, 26, 13, { w: 800 });
+  F([[118, 10], [156, 10], [156, 30], [118, 30]], { Y: 1 }, { line: false }); txt('17.2', 123, 25, 12, 'K', 1, { w: 800 });
+  const wb = eOut(seg(t, .85, 1.15));
+  if (wb > 0) { const w0 = 260 * wb; F([[0, 184], [w0, 184], [w0 - 10, 214], [0, 214]], { R: 1 }, { line: false }); const c = layer.R; each(cc => { cc.save(); cc.beginPath(); cc.rect(0, 180, w0, 40); cc.clip(); cc.translate(14, 207); cc.font = '800 24px JBM'; cc.letterSpacing = '2px'; cc.globalCompositeOperation = 'destination-out'; cc.fillText('WICKET!', 0, 0); cc.restore(); }); }
+}
+
+// ---------- furniture ----------
+const TBL = { x: .3, y: .76, z0: 1.7, z1: 5.0 };
+function benches() {
+  for (const sd of [-1, 1]) {
+    const x0 = sd * .5, x1 = sd * .92, y = .45, z0 = 1.6, z1 = 5.2;
+    poly3([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], { R: .4, Y: .5, B: .32 }, { lw: 3, seed: 'bseat' + sd });
+    poly3([[x0, y, z0], [x0, y - .06, z0], [x0, y - .06, z1], [x0, y, z1]], { R: .5, Y: .5, B: .5 }, { lw: 2.4, seed: 'bfront' + sd });
+    for (const z of [1.7, 3.4, 5.1]) line3([x0 + sd * .05, y - .06, z], [x0 + sd * .05, 0, z], pxr(.04, P3([x0, .2, z])[2]), 'bleg' + sd + z);
+  }
+}
+function table(t, s) {
+  const { x, y, z0, z1 } = TBL;
+  for (const [lx, lz] of [[-x + .08, z0 + .1], [x - .08, z0 + .1], [-x + .08, z1 - .1], [x - .08, z1 - .1]]) line3([lx, y, lz], [lx, 0, lz], pxr(.05, P3([lx, .3, lz])[2]), 'tleg' + lx + lz);
+  poly3([[-x, y, z0], [x, y, z0], [x, y - .05, z0], [-x, y - .05, z0]], { K: .8, B: .2 }, { lw: 2.4, seed: 'tfront' });
+  const top = poly3([[-x, y, z0], [x, y, z0], [x, y, z1], [-x, y, z1]], { B: .05 }, { lw: 3.6, seed: 'marble' });
+  const vr = mulberry32(5); for (let i = 0; i < 7; i++) { const P = []; let px = -x + vr() * 2 * x, pz = z0 + vr() * (z1 - z0); for (let k = 0; k < 5; k++) { P.push(P3([px, y, pz])); px += (vr() - .5) * .2; pz += .1 + vr() * .25; } S(P, 1.6, 'vein' + i, 'B', .5); }
+  glow(...P3([0, y, 3.4]).slice(0, 2), 380, 'Y', .25, top);
+  // things on the table: plates of bun maska, glasses, a newspaper, a phone
+  item.plate(-.12, 2.35); item.plate(.1, 3.95); item.paper(.06, 3.05);
+  item.tray(.04, 2.02, t); item.samosas(-.17, 2.0); item.phone(.2, 2.2);
+  for (const [gx, gz, j] of [[-.21, 2.2, 0], [.2, 2.6, 0], [-.2, 3.55, s.jump || 0], [.19, 3.9, 0], [.19, 4.7, 0], [-.04, 4.85, 0]]) item.glass(gx, gz, j, t);
+}
+const item = {
+  glass(x, z, j, t) {
+    const y = TBL.y + j * .12, tilt = j * .5;
+    const c = P3([x, y, z]), r = pxr(.032, c[2]), h = pxr(.085, c[2]);
+    const g = [[c[0] - r, c[1] - h], [c[0] + r, c[1] - h], [c[0] + r * .72, c[1]], [c[0] - r * .72, c[1]]].map(([px, py]) => [c[0] + (px - c[0]) * Math.cos(tilt) - (py - c[1]) * Math.sin(tilt), c[1] + (px - c[0]) * Math.sin(tilt) + (py - c[1]) * Math.cos(tilt)]);
+    F(g, { B: .1 }, { lw: Math.max(1.6, r * .14), seed: 'gl' + x + z });
+    const tea = [mid(g[0], g[3], .3), mid(g[1], g[2], .3), g[2], g[3]];
+    F(tea, { Y: .62, R: .5, B: .14 }, { lw: 1.2, seed: 'tea' + x + z });
+    if (j > .05) for (let d = 0; d < 5; d++) { const a = -2.2 + d * .35; F(ell(c[0] + Math.cos(a) * r * 3 * j, c[1] - h + Math.sin(a) * r * 3.4 * j, r * .22, r * .26, 8), { Y: .7, R: .55 }, { lw: 1.2, seed: 'drop' + d }); }
+  },
+  plate(x, z) { const c = P3([x, TBL.y, z]), r = pxr(.11, c[2]); F(ell(c[0], c[1], r, r * .32, 30), { B: .06 }, { lw: 2.2, seed: 'plate' + z }); F(ell(c[0], c[1] - r * .12, r * .55, r * .26, 20), { Y: .75, R: .35 }, { lw: 1.8, seed: 'bun' + z }); F(ell(c[0], c[1] - r * .2, r * .34, r * .1, 14), { Y: .25 }, { lw: 1.2, seed: 'butter' + z }); },
+  tray(x, z, t) {
+    const P = [[x - .13, TBL.y, z - .09], [x + .13, TBL.y, z - .09], [x + .13, TBL.y, z + .09], [x - .13, TBL.y, z + .09]].map(P3);
+    F(P, { B: .16, K: .08 }, { lw: 2.6, seed: 'tray' }); hatchClip(P, null, 'K', .25, 9);
+    for (const [dx, dz] of [[-.06, -.04], [.05, -.045], [-.05, .045], [.06, .04]]) item.glass(x + dx, z + dz, 0, t);
+  },
+  samosas(x, z) {
+    const c = P3([x, TBL.y, z]), r = pxr(.1, c[2]); F(ell(c[0], c[1], r, r * .38, 30), { B: .06 }, { lw: 2.2, seed: 'splate' });
+    for (const [dx, dy, a] of [[-.35, -.05, -.3], [.3, -.1, .4], [0, -.32, .1]]) { const cx = c[0] + dx * r, cy = c[1] + dy * r, sz = r * .42; F([[cx - sz, cy + sz * .35], [cx + sz * .1, cy - sz * .7], [cx + sz, cy + sz * .3]].map(([px, py]) => [cx + (px - cx) * Math.cos(a) - (py - cy) * Math.sin(a), cy + (px - cx) * Math.sin(a) + (py - cy) * Math.cos(a)]), { Y: .8, R: .4 }, { lw: 1.8, seed: 'sam' + dx }); }
+    F(ell(c[0] + r * .62, c[1] + r * .12, r * .2, r * .09, 12), { T: .8 }, { lw: 1.4, seed: 'chutney' });
+  },
+  phone(x, z) { const P = [[x - .035, TBL.y + .006, z - .07], [x + .035, TBL.y + .006, z - .072], [x + .037, TBL.y + .006, z + .07], [x - .033, TBL.y + .006, z + .072]].map(P3); F(P, { K: .9, R: .2 }, { lw: 2, seed: 'phonet' }); const c = mid(P[0], P[1], .3); F(ell(c[0], c[1] + 6, 4, 3, 8), { B: .5 }, { lw: 1, seed: 'phl' }); },
+  paper(x, z) { const P = [[x - .14, TBL.y, z - .12], [x + .14, TBL.y, z - .1], [x + .13, TBL.y, z + .14], [x - .15, TBL.y, z + .12]].map(P3); F(P, {}, { lw: 2.2, seed: 'np' }); for (let i = 0; i < 5; i++) S([mid(P[0], P[3], .15 + i * .16), mid(P[1], P[2], .15 + i * .16)], 1.6, 'npl' + i, 'K', .45); },
+};
+
+// ---------- the counter at the back, and the chaiwala behind it ----------
+function counter(t, s) {
+  const x0 = .5, x1 = WX, z0 = 5.35, z1 = 5.75, h = 1.02;
+  poly3([[x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1]], { K: .15, B: .12 }, { lw: 3, seed: 'ctop' });
+  const fr = poly3([[x0, 0, z0], [x1, 0, z0], [x1, h, z0], [x0, h, z0]], { R: .45, Y: .55, B: .3 }, { lw: 3, seed: 'cfront' });
+  if (fr) hatchClip(fr, null, 'B', .3, 8);
+  poly3([[x0, 0, z0], [x0, h, z0], [x0, h, z1], [x0, 0, z1]], { R: .5, Y: .5, B: .45 }, { lw: 3, seed: 'cside' });
+  // jars + kettle stove
+  for (let i = 0; i < 3; i++) { const c = P3([.68 + i * .2, h, 5.45]), r = pxr(.07, c[2]), hh = pxr(.2, c[2]); F(rrect(c[0] - r, c[1] - hh, 2 * r, hh, r * .4), { B: .12 }, { lw: 2, seed: 'jar' + i }); F(rect(c[0] - r * .8, c[1] - hh - r * .4, r * 1.6, r * .5), [{ R: .9 }, { T: .9 }, { Y: .9 }][i], { lw: 1.6, seed: 'lid' + i }); for (let j = 0; j < 3; j++) F(ell(c[0] - r * .4 + j * r * .4, c[1] - r * .7, r * .3, r * .2, 10), { Y: .7, R: .35 }, { lw: 1, seed: 'rk' + i + j }); }
+}
+function steam(base, t, name) {
+  const B = P3(base);
+  for (let i = 0; i < 3; i++) { const P = []; for (let k = 0; k <= 8; k++) P.push([B[0] + (i - 1) * 8 + Math.sin(t * 2.4 + i * 2 + k * .8) * (4 + k * 1.6), B[1] - k * pxr(.06, B[2])]);
+    each(c => { c.globalCompositeOperation = 'destination-out'; c.lineWidth = 6 - i; c.lineCap = 'round'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.stroke(path(catmull(P, false), false)); }); }
+}
+
+// ============================================================================
+// CAST + TIMELINE
+// ============================================================================
+const CAST = {
+  arjun: { skin: { Y: 0.47, R: 0.37, K: 0.06 }, hair: 'quiff', hairInk: { K: .95 }, stubble: .38, lanyard: true, top: { kind: 'check', inks: { R: .68, Y: .12 }, sleeve: .5 }, pants: { B: .85, K: .3 }, shoes: { K: .9 }, armR: .046 },
+  meera: { skin: { Y: 0.51, R: 0.41, K: 0.09 }, hair: 'long', hairInk: { K: .95, B: .1 }, bindi: true, earrings: true, top: { kind: 'kurta', inks: { T: .82, Y: .1 }, sleeve: .7 }, pants: { B: .75, K: .15 }, shoes: { R: .7, Y: .3 }, armR: .038 },
+  kabir: { skin: { Y: 0.41, R: 0.28, K: 0.04 }, hair: 'capBack', capInk: { R: .95 }, hairInk: { K: .95 }, top: { kind: 'hoodie', inks: { Y: .82, R: .14 }, sleeve: 1, bulk: .025 }, pants: { K: .7, B: .3 }, shoes: { K: .2 }, armR: .05 },
+  rohan: { skin: { Y: 0.53, R: 0.48, K: 0.11 }, hair: 'neat', hairInk: { K: .95 }, glasses: true, stubble: .22, top: { kind: 'tee', inks: { T: .55, Y: .4, K: .05 }, sleeve: .2 }, pants: { B: .7, K: .25 }, shoes: { K: .85 }, armR: .044 },
+  zoya: { skin: { Y: 0.46, R: 0.36, K: 0.06 }, hair: 'bun', hairInk: { K: .95 }, earrings: true, top: { kind: 'denim', inks: { B: .9, K: .12 }, sleeve: 1 }, pants: { K: .8 }, shoes: { Y: .2 }, armR: .042 },
+  chaiwala: { skin: { Y: 0.56, R: 0.54, K: 0.13 }, hair: 'receding', hairInk: { K: .5, B: .22 }, moustache: true, stubble: .3, gamcha: true, top: { kind: 'vest', inks: { B: .04 }, sleeve: 0 }, pants: { K: .5 }, shoes: { K: .9 }, armR: .046 },
+};
+const SEATS = { arjun: [-.72, 2.5], kabir: [-.72, 3.6], meera: [.72, 2.62], rohan: [.72, 3.72], zoya: [-.72, 4.75] };
+const yawTo = (from, to) => Math.atan2(to[0] - from[0], to[1] - from[1]);
+const TVP = [0, 6.2];
+
+// generic pose blend (numbers + arrays lerp; strings switch at the midpoint)
+function blend(a, b, k) {
+  if (typeof a === 'number' && typeof b === 'number') return lerp(a, b, k);
+  if (Array.isArray(a) && Array.isArray(b)) return a.map((v, i) => blend(v, b[i], k));
+  if (a && b && typeof a === 'object' && typeof b === 'object') { const o = {}; for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) o[key] = key in a && key in b ? blend(a[key], b[key], k) : (k < .5 ? a[key] : b[key]) ?? a[key] ?? b[key]; return o; }
+  return k < .5 ? a : b;
+}
+// keyframes: [[t, pose], …] eased in-out; holds outside
+function track(keys, t) { if (t <= keys[0][0]) return keys[0][1]; for (let i = 0; i < keys.length - 1; i++) { const [t0, a] = keys[i], [t1, b] = keys[i + 1]; if (t <= t1) return blend(a, b, eIO((t - t0) / (t1 - t0))); } return keys[keys.length - 1][1]; }
+const talk = (t, seed, amt = 1) => amt * clamp(.12 + .62 * Math.abs(noise1(t * 7.5 + seed)) + .2 * Math.abs(noise1(t * 19 + seed * 3)));
+
+// deep merge: base pose + overrides
+function over(base, o) { if (!o) return base; const r = Array.isArray(base) ? base.slice() : { ...base }; for (const k in o) r[k] = (o[k] && typeof o[k] === 'object' && !Array.isArray(o[k]) && base[k] && typeof base[k] === 'object') ? over(base[k], o[k]) : o[k]; return r; }
+// a performance: [[time, overrides, ease], …] played over a base pose; ease 'back' overshoots into the pose
+function perform(base, keys, t) {
+  const K = keys.map(([tt, o, e]) => [tt, over(base, o), e]);
+  if (t <= K[0][0]) return K[0][1];
+  for (let i = 0; i < K.length - 1; i++) { const [t0, A] = K[i], [t1, B, e] = K[i + 1]; if (t <= t1) { const u = (t - t0) / (t1 - t0); return blend(A, B, e === 'back' ? eBack(u, 1.4) : e === 'snap' ? eOut(u) : eIO(u)); } }
+  return K[K.length - 1][1];
+}
+const blinkAt = (t, seed) => { const per = 2.6 + hash1(seed) * 1.8, ph = (t + hash1(seed + 9) * per) % per; return ph < .11 ? Math.sin(ph / .11 * Math.PI) : 0; };
+const ARM = {
+  glass: { el: [.2, .3, .2], wr: [.13, .43, .3], hand: 'glass' }, rest: { el: [.22, .3, .24], wr: [.12, .33, .48], hand: 'relaxed' },
+  point: { el: [.25, .5, .3], wr: [.15, .58, .56], hand: 'point' }, spread: { el: [.3, .42, .14], wr: [.44, .56, .3], hand: 'open' },
+  head: { el: [.26, .78, .08], wr: [.06, .86, .03], hand: 'flat' }, mouth: { el: [.2, .38, .14], wr: [.03, .66, .14], hand: 'chin' },
+  palms: { el: [.26, .33, .16], wr: [.33, .5, .32], hand: 'open' }, wag: { el: [.22, .44, .22], wr: [.15, .66, .34], hand: 'point' },
+  chest: { el: [.22, .36, .12], wr: [-.02, .48, .13], hand: 'open' }, cross: { el: [.21, .4, .12], wr: [-.1, .43, .17], hand: 'relaxed' },
+  cross2: { el: [.21, .38, .14], wr: [-.1, .4, .19], hand: 'relaxed' }, flat: { el: [.22, .4, .28], wr: [.1, .4, .5], hand: 'flat' },
+  belly: { el: [.2, .36, .1], wr: [-.02, .3, .16], hand: 'relaxed' }, umpire: { el: [.22, .8, .08], wr: [.2, 1.04, .1], hand: 'point' },
+  pointSide: { el: [.33, .46, .06], wr: [.56, .52, .08], hand: 'point' }, explain: { el: [.22, .4, .24], wr: [.18, .5, .46], hand: 'open' },
+  facepalm: { el: [.2, .52, .2], wr: [.03, .78, .15], hand: 'flat' }, phone: { el: [.25, .46, .22], wr: [.15, .66, .36], hand: 'phone' },
+  tvPoint: { el: [.26, .64, .22], wr: [.22, .84, .46], hand: 'point' }, bang: { el: [.24, .4, .2], wr: [.16, .38, .38], hand: 'relaxed' },
+};
+const WICKET = .42, TURN = 1.75;
+
+function castPoses(t) {
+  const P = {};
+  const watch = (name, side) => { const [x, z] = SEATS[name]; return { rise: 0, hip: side * Math.PI / 2, chest: side * (Math.PI / 2 - .8), lean: .02, head: { yaw: yawTo([x, z], TVP), pitch: -.05, roll: 0 }, armL: ARM.glass, armR: ARM.rest, face: { mouth: 0, shape: 'flat', eyes: 'open', brows: 0 } }; };
+  const across = (name, side, target, o = {}) => over({ rise: 0, hip: side * Math.PI / 2, chest: side * Math.PI / 2, lean: .12, head: { yaw: yawTo(SEATS[name], SEATS[target]), pitch: 0, roll: 0 }, armL: ARM.rest, armR: ARM.rest, face: { mouth: .3, shape: 'talk', eyes: 'open', brows: 0 } }, o);
+  // ---------- Arjun: the one who can't believe it
+  { const w = watch('arjun', 1), M = SEATS.meera, A = SEATS.arjun;
+    P.arjun = perform(w, [
+      [0, {}], [WICKET + .12, {}],
+      [WICKET + .36, { lean: -.06, head: { pitch: -.16 }, armL: ARM.head, armR: ARM.head, face: { mouth: .55, shape: 'o', eyes: 'wide', brows: 1 } }, 'back'],
+      [TURN, { lean: -.04, head: { pitch: -.12 }, armL: ARM.head, armR: ARM.head, face: { mouth: .5, shape: 'o', eyes: 'wide', brows: 1 } }],
+      [TURN + .32, across('arjun', 1, 'meera', { rise: .08, lean: .28, armR: ARM.point, face: { shape: 'shout', eyes: 'wide', brows: -1 } }), 'back'],
+      [2.75, across('arjun', 1, 'meera', { rise: .08, lean: .3, armR: { ...ARM.point, wr: [.14, .62, .62] }, face: { shape: 'shout', brows: -1 } })],
+      [3.05, across('arjun', 1, 'meera', { rise: .1, lean: .18, armL: ARM.spread, armR: ARM.spread, head: { roll: -.12 }, face: { shape: 'shout', eyes: 'wide', brows: 1 } }), 'back'],
+      [3.55, across('arjun', 1, 'meera', { rise: .1, lean: .16, armL: ARM.spread, armR: ARM.spread, head: { roll: .08 }, face: { shape: 'shout', brows: 1 } })],
+      [3.85, across('arjun', 1, 'meera', { rise: .06, chest: Math.PI / 2 - .55, lean: .1, head: { yaw: yawTo(A, TVP) + .25, pitch: -.1 }, armR: ARM.tvPoint, face: { shape: 'shout', brows: -1 } }), 'back'],
+      [4.35, across('arjun', 1, 'meera', { rise: .06, chest: Math.PI / 2 - .5, lean: .1, head: { yaw: yawTo(A, M) - .4, pitch: -.04 }, armR: ARM.tvPoint, face: { shape: 'shout', brows: -1 } })],
+      [4.6, across('arjun', 1, 'meera', { rise: 0, lean: .32, armL: ARM.rest, armR: ARM.bang, face: { shape: 'shout', eyes: 'wide', brows: -1 } }), 'back'],
+      [6, across('arjun', 1, 'meera', { rise: 0, lean: .3, armR: ARM.bang, face: { shape: 'shout', brows: -1 } })],
+    ], t);
+    if (t > 4.6) { const bang = Math.pow(Math.max(0, Math.sin((t - 4.6) * 9)), 4); P.arjun.armR = { ...P.arjun.armR, wr: v3.add(P.arjun.armR.wr, [0, .07 - .1 * bang, 0]) }; }
+    if (t > TURN) P.arjun.face = { ...P.arjun.face, mouth: talk(t, 3, 1.05) }; }
+  // ---------- Meera: "what are you even saying"
+  { const w = watch('meera', -1);
+    P.meera = perform(w, [
+      [0, {}], [WICKET + .14, {}],
+      [WICKET + .4, { lean: .04, head: { pitch: -.1 }, armR: ARM.mouth, face: { mouth: .4, shape: 'o', eyes: 'wide', brows: 1 } }, 'back'],
+      [TURN + .12, { head: { pitch: -.08 }, armR: ARM.mouth, face: { mouth: .3, shape: 'o', brows: 1 } }],
+      [TURN + .45, across('meera', -1, 'arjun', { lean: .14, armL: ARM.palms, armR: ARM.palms, head: { roll: .12 }, face: { brows: 1 } }), 'back'],
+      [2.85, across('meera', -1, 'arjun', { lean: .12, armL: ARM.palms, armR: ARM.palms, head: { roll: -.06 }, face: { brows: 1 } })],
+      [3.1, across('meera', -1, 'arjun', { lean: .2, armR: ARM.wag, head: { roll: .05 }, face: { brows: -.6 } }), 'back'],
+      [3.75, across('meera', -1, 'arjun', { lean: .2, armR: ARM.wag, face: { brows: -.6 } })],
+      [4.0, across('meera', -1, 'arjun', { lean: .04, armR: ARM.chest, head: { roll: .16, pitch: -.06 }, face: { shape: 'o', eyes: 'wide', brows: 1 } }), 'back'],
+      [4.55, across('meera', -1, 'arjun', { lean: .02, armR: ARM.chest, head: { roll: .12 }, face: { shape: 'o', brows: 1 } })],
+      [4.8, across('meera', -1, 'arjun', { lean: -.04, armL: ARM.cross, armR: ARM.cross2, head: { roll: -.05, pitch: -.12 }, face: { shape: 'laugh', eyes: 'squint', brows: .5 } }), 'back'],
+      [6, across('meera', -1, 'arjun', { lean: -.04, armL: ARM.cross, armR: ARM.cross2, head: { pitch: -.1 }, face: { shape: 'laugh', eyes: 'squint', brows: .5 } })],
+    ], t);
+    if (t > 3.1 && t < 3.8) P.meera.armR = { ...P.meera.armR, wr: v3.add(P.meera.armR.wr, [Math.sin(t * 22) * .035, 0, 0]) };
+    if (t > TURN + .3) P.meera.face = { ...P.meera.face, mouth: P.meera.face.shape === 'laugh' ? .6 : talk(t, 11) }; }
+  // ---------- Kabir: laughing at everyone, then the umpire
+  { const w = watch('kabir', 1), A = SEATS.arjun;
+    P.kabir = perform(w, [
+      [0, {}], [WICKET + .16, {}],
+      [WICKET + .42, { lean: -.1, head: { pitch: -.2 }, face: { mouth: .6, shape: 'o', eyes: 'wide', brows: 1 } }, 'back'],
+      [TURN + .2, { lean: -.06, head: { pitch: -.14 }, face: { mouth: .5, shape: 'o', brows: 1 } }],
+      [TURN + .5, across('kabir', 1, 'rohan', { chest: Math.PI / 2 - .25, lean: -.1, head: { yaw: yawTo(SEATS.kabir, SEATS.rohan) - .5, pitch: -.32, roll: .08 }, armL: ARM.belly, armR: ARM.flat, face: { mouth: .7, shape: 'laugh', eyes: 'closed', brows: 1 } }), 'back'],
+      [3.2, across('kabir', 1, 'rohan', { chest: Math.PI / 2 - .25, lean: -.08, head: { yaw: yawTo(SEATS.kabir, SEATS.rohan) - .5, pitch: -.28, roll: .08 }, armL: ARM.belly, armR: ARM.flat, face: { mouth: .7, shape: 'laugh', eyes: 'closed', brows: 1 } })],
+      [3.45, across('kabir', 1, 'arjun', { chest: Math.PI / 2 + .35, lean: .1, head: { yaw: yawTo(SEATS.kabir, A) + .25, pitch: .02 }, armL: ARM.belly, armR: ARM.pointSide, face: { mouth: .6, shape: 'laugh', eyes: 'squint', brows: 1 } }), 'back'],
+      [4.2, across('kabir', 1, 'arjun', { chest: Math.PI / 2 + .35, lean: .1, head: { yaw: yawTo(SEATS.kabir, A) + .25 }, armR: ARM.pointSide, face: { mouth: .6, shape: 'laugh', eyes: 'squint', brows: 1 } })],
+      [4.45, across('kabir', 1, 'arjun', { chest: Math.PI / 2 + .2, lean: -.02, head: { yaw: yawTo(SEATS.kabir, A) + .4, pitch: -.08 }, armL: ARM.rest, armR: ARM.umpire, face: { mouth: .5, shape: 'shout', eyes: 'open', brows: -1 } }), 'back'],
+      [6, across('kabir', 1, 'arjun', { chest: Math.PI / 2 + .2, lean: -.02, head: { yaw: yawTo(SEATS.kabir, A) + .4, pitch: -.08 }, armR: ARM.umpire, face: { mouth: .45, shape: 'shout', brows: -1 } })],
+    ], t);
+    if (t > TURN + .5 && t < 3.3) { const slap = Math.pow(Math.max(0, Math.sin((t - TURN) * 7.2)), 3); P.kabir.armR = { ...P.kabir.armR, wr: v3.add(P.kabir.armR.wr, [0, -.09 * slap, 0]), el: v3.add(P.kabir.armR.el, [0, -.04 * slap, 0]) }; P.kabir.lean += Math.sin(t * 14) * .035; P.kabir.head = { ...P.kabir.head, pitch: P.kabir.head.pitch + Math.sin(t * 14) * .05 }; P.kabir.face = { ...P.kabir.face, mouth: .5 + .35 * Math.abs(Math.sin(t * 14)) }; }
+    if (t > 4.45) P.kabir.armR = { ...P.kabir.armR, wr: v3.add(P.kabir.armR.wr, [0, Math.sin(t * 6) * .02, 0]) }; }
+  // ---------- Rohan: the voice of reason, losing patience
+  { const w = watch('rohan', -1);
+    P.rohan = perform(w, [
+      [0, {}], [WICKET + .2, {}],
+      [WICKET + .5, { head: { pitch: .02 }, face: { mouth: 0, shape: 'flat', eyes: 'open', brows: -.5 } }],
+      [TURN + .3, { head: { pitch: .02 }, face: { shape: 'flat', brows: -.5 } }],
+      [TURN + .7, across('rohan', -1, 'kabir', { chest: -Math.PI / 2 + .08, lean: -.04, head: { yaw: yawTo(SEATS.rohan, SEATS.kabir) + .2, pitch: .04 }, armL: ARM.cross, armR: ARM.cross2, face: { mouth: 0, shape: 'smirk', eyes: 'squint', brows: -.4 } })],
+      [3.3, across('rohan', -1, 'kabir', { chest: -Math.PI / 2 + .08, lean: -.04, head: { yaw: yawTo(SEATS.rohan, SEATS.kabir) + .2 }, armL: ARM.cross, armR: ARM.cross2, face: { mouth: 0, shape: 'smirk', eyes: 'squint', brows: -.4 } })],
+      [3.6, across('rohan', -1, 'arjun', { lean: .14, head: { yaw: yawTo(SEATS.rohan, SEATS.arjun) - .1 }, armL: ARM.rest, armR: ARM.explain, face: { shape: 'talk', eyes: 'open', brows: .3 } }), 'back'],
+      [4.4, across('rohan', -1, 'arjun', { lean: .14, head: { yaw: yawTo(SEATS.rohan, SEATS.arjun) - .1 }, armR: ARM.explain, face: { shape: 'talk', brows: .3 } })],
+      [4.7, across('rohan', -1, 'kabir', { lean: .06, head: { yaw: yawTo(SEATS.rohan, SEATS.kabir) + .1, pitch: .26 }, armR: ARM.facepalm, face: { mouth: 0, shape: 'flat', eyes: 'closed', brows: -.6 } }), 'back'],
+      [6, across('rohan', -1, 'kabir', { lean: .06, head: { yaw: yawTo(SEATS.rohan, SEATS.kabir) + .1, pitch: .3 }, armR: ARM.facepalm, face: { mouth: 0, shape: 'flat', eyes: 'closed', brows: -.6 } })],
+    ], t);
+    if (t > TURN + .7 && t < 3.4) P.rohan.head = { ...P.rohan.head, yaw: P.rohan.head.yaw + Math.sin((t - TURN) * 9) * .2 };
+    if (t > 3.6 && t < 4.5) { P.rohan.face = { ...P.rohan.face, mouth: talk(t, 21, .8) }; P.rohan.armR = { ...P.rohan.armR, wr: v3.add(P.rohan.armR.wr, [0, Math.abs(Math.sin(t * 7)) * .04, 0]) }; }
+    if (t > 4.7) P.rohan.head = { ...P.rohan.head, yaw: P.rohan.head.yaw + Math.sin(t * 7) * .06 }; }
+  // ---------- Zoya: filming all of it
+  { const w = watch('zoya', 1), Z = SEATS.zoya;
+    P.zoya = perform(w, [
+      [0, {}], [WICKET + .18, {}],
+      [WICKET + .45, { lean: .06, head: { pitch: -.06 }, armL: ARM.mouth, face: { mouth: .3, shape: 'o', eyes: 'wide', brows: 1 } }, 'back'],
+      [TURN + .35, { armL: ARM.mouth, face: { mouth: .2, shape: 'o', brows: 1 } }],
+      [TURN + .8, across('zoya', 1, 'rohan', { chest: Math.PI / 2 + .55, lean: .06, head: { yaw: yawTo(Z, SEATS.rohan) + .15, pitch: .1, roll: -.05 }, armL: ARM.mouth, armR: ARM.phone, face: { mouth: .2, shape: 'smile', eyes: 'squint', brows: .6 } }), 'back'],
+      [3.7, across('zoya', 1, 'rohan', { chest: Math.PI / 2 + .55, head: { yaw: yawTo(Z, SEATS.rohan) + .15, pitch: .1 }, armL: ARM.mouth, armR: ARM.phone, face: { mouth: .2, shape: 'smile', eyes: 'squint', brows: .6 } })],
+      [4.1, across('zoya', 1, 'arjun', { chest: Math.PI / 2 + .9, lean: .1, head: { yaw: yawTo(Z, SEATS.arjun) - .1, pitch: .08 }, armL: ARM.rest, armR: { ...ARM.phone, wr: [.2, .7, .4] }, face: { mouth: .55, shape: 'laugh', eyes: 'squint', brows: .6 } })],
+      [6, across('zoya', 1, 'arjun', { chest: Math.PI / 2 + .9, lean: .1, head: { yaw: yawTo(Z, SEATS.arjun) - .1, pitch: .08 }, armR: { ...ARM.phone, wr: [.2, .7, .4] }, face: { mouth: .55, shape: 'laugh', eyes: 'squint', brows: .6 } })],
+    ], t);
+    if (t > 4.1) P.zoya.lean += Math.sin(t * 13) * .025; }
+  // breath, blinks — everyone, always
+  for (const [n, p] of Object.entries(P)) { const sd = hashStr(n) % 97; p.lean = (p.lean || 0) + Math.sin(t * 1.9 + sd) * .012; p.face = { ...p.face, blink: blinkAt(t, sd) }; p.head = { ...p.head, yaw: p.head.yaw + noise1(t * .8 + sd) * .03 }; }
+  return P;
+}
+
+// the chaiwala: watches the match, then jabs his kettle at the table, then shrugs
+function chaiwalaPose(t) {
+  const w = { pos: [.95, .98, 5.98], standing: true, hip: Math.PI + .5, chest: Math.PI + .2, lean: .05, head: { yaw: yawTo([.95, 5.98], TVP) - .1, pitch: -.1, roll: 0 }, armL: ARM.rest, armR: { el: [.24, .32, .1], wr: [.2, .3, .3], hand: 'kettle' }, face: { mouth: 0, shape: 'flat', eyes: 'open', brows: 0 } };
+  const jab = { chest: Math.PI + .5, lean: .22, head: { yaw: Math.PI + .55, pitch: .05, roll: .06 }, armR: { el: [.26, .5, .26], wr: [.2, .62, .48], hand: 'kettle' }, armL: { el: [.24, .32, .2], wr: [.2, .38, .4], hand: 'open' }, face: { mouth: .4, shape: 'shout', eyes: 'squint', brows: -1 } };
+  const p = perform(w, [[0, {}], [WICKET + .2, {}], [WICKET + .5, { head: { pitch: -.18 }, face: { mouth: .5, shape: 'o', eyes: 'wide', brows: 1 } }, 'back'], [2.2, { head: { pitch: -.14 }, face: { mouth: .4, shape: 'o', brows: 1 } }], [2.55, jab, 'back'], [3.6, jab],
+    [3.9, { ...jab, lean: .05, armL: ARM.spread, armR: { el: [.3, .44, .14], wr: [.42, .56, .28], hand: 'kettle' }, head: { yaw: Math.PI + .4, roll: -.14 }, face: { shape: 'talk', brows: 1 } }, 'back'], [4.6, { ...jab, lean: .05, armL: ARM.spread, armR: { el: [.3, .44, .14], wr: [.42, .56, .28], hand: 'kettle' }, head: { yaw: Math.PI + .4, roll: -.1 }, face: { shape: 'talk', brows: 1 } }], [4.9, jab, 'back'], [6, jab]], t);
+  if (t > 2.55) { p.face = { ...p.face, mouth: talk(t, 41) }; p.face.blink = blinkAt(t, 5); }
+  return p;
+}
+
+// ---------- camera: tight on the TV → pull back down the room ----------
+function camera(t) {
+  const k = eIO(seg(t, .48, 1.32)), kz = 1 - Math.pow(1 - k, 2.4), push = eIO(seg(t, 1.5, 6));
+  CAM.f = Math.exp(lerp(Math.log(7400), Math.log(600), kz)) * (1 + .04 * push);
+  CAM.pos = [noise1(t * .6 + 3) * .025 * k, 1.72 - .05 * push + noise1(t * .5 + 8) * .012 * k, 1.5 + .22 * push];
+  const aim = Math.atan2(2.45 - 1.72, ZB - 1.5);                  // straight at the TV
+  CAM.look = lerp(-aim, .12, k);
+  CAM.cy = lerp(900, 860, k);
+}
+
+// hand-held props that need the scene's knowledge
+const _hand2 = hand2;
+hand2 = function (c, dir, kind, sk, name, s, side, A) {
+  if (kind === 'phone') { _hand2(c, dir, 'relaxed', sk, name, s, side, A); const w = 20 * s, h = 38 * s; F(rrect(c[0] - w / 2 + 10 * s, c[1] - h - 4 * s, w, h, 4 * s), { K: .92 }, { lw: 2, seed: name + 'ph' }); F(ell(c[0] - w * .1 + 10 * s, c[1] - h + 4 * s, 3.4 * s, 3.4 * s, 10), { B: .5 }, { lw: 1.2, seed: name + 'lens' }); return; }
+  if (kind === 'kettle') { _hand2(c, dir, 'relaxed', sk, name, s, side, A); const r = 30 * s, kx = c[0] + 4 * s, ky = c[1] + 26 * s; F(catmull([[kx - r, ky], [kx - r * .9, ky - r * 1.1], [kx + r * .9, ky - r * 1.1], [kx + r, ky], [kx + r * .85, ky + r * 1.1], [kx - r * .85, ky + r * 1.1]]), { B: .14 }, { lw: 2.4, seed: name + 'kt' }); hatchClip(catmull([[kx, ky - r * 1.1], [kx + r * .9, ky - r * 1.1], [kx + r, ky], [kx + r * .85, ky + r * 1.1], [kx, ky + r * 1.1]]), null, 'K', .4, 5); F(capsule([kx - r * .9, ky], [kx - r * 2.2, ky - r * 1.2], r * .2, r * .12), { B: .14 }, { lw: 2, seed: name + 'sp' }); return; }
+  _hand2(c, dir, kind, sk, name, s, side, A);
+};
+
+// ============================================================================
+window.seek = function (t) {
+  for (const k of KEYS) { const c = layer[k]; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); }
+  XF = [1, 0, 0, 1, 0, 0];
+  camera(t);
+  LIGHT = v3.norm([.15, .5, 1]);
+  room(t);
+  tvSet(t);
+  // far → near: chaiwala behind the counter, counter, benches, table, people
+  person(CAST.chaiwala, chaiwalaPose(t), 'cw', t);
+  counter(t);
+  steam([1.25, 1.1, 5.5], t, 'kettle-steam');
+  benches();
+  const P = castPoses(t);
+  const order = Object.keys(SEATS).sort((a, b) => SEATS[b][1] - SEATS[a][1]);
+  const s = { jump: t > TURN + .5 && t < 3.3 ? Math.pow(Math.max(0, Math.sin((t - TURN) * 7.2 - .6)), 3) : 0 };
+  // people beyond the table's near end are drawn before the table top only if they sit at its far end
+  for (const n of order) person(CAST[n], { ...P[n], pos: [SEATS[n][0], .45 + (P[n].rise || 0), SEATS[n][1]] }, n, t, 'legs');
+  table(t, s);
+  for (const n of order) person(CAST[n], { ...P[n], pos: [SEATS[n][0], .45 + (P[n].rise || 0), SEATS[n][1]] }, n, t, 'body');
+  print();
+};
+window.ready = (async () => { await document.fonts.load('800 20px JBM'); await document.fonts.load('600 20px JBM'); buildScreens(); window.seek(0); return true; })();
+if (location.search.includes('t=')) window.ready.then(() => window.seek(+new URLSearchParams(location.search).get('t')));
+</script>
+</body>
+</html>

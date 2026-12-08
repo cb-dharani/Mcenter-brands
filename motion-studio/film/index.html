@@ -1,0 +1,622 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>The Red Thread</title>
+<style>
+  @font-face { font-family: 'Fraunces'; src: url('fonts/Fraunces.ttf'); font-weight: 100 900; }
+  @font-face { font-family: 'FrauncesItalic'; src: url('fonts/Fraunces-Italic.ttf'); font-weight: 100 900; }
+  @font-face { font-family: 'JBM'; src: url('fonts/JetBrainsMono.ttf'); font-weight: 100 800; }
+  html, body { margin: 0; background: #111; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  body.play canvas { width: 100vw; height: auto; max-height: 100vh; object-fit: contain; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="beats.js"></script>
+<script>
+// ============================================================================
+// The Red Thread — Royal Enfield, 1851 to 2026.
+// Pure function of time: window.seek(t) paints frame t. No state between frames.
+// ============================================================================
+const W = 1920, H = 1080, TAU = Math.PI * 2;
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const GRID = window.BEATS;                       // measured beat grid (beats.json)
+const PER = GRID.period, OFF = GRID.offset;
+const beatAt = t => (t - OFF) / PER;
+const PAPER = '#ECE3CF', INK = '#1B1A17', RED = '#C42B1C';
+const DAY = { ink: INK, paper: PAPER, red: RED };
+const NIGHT = { ink: PAPER, paper: INK, red: RED };
+
+// ---------- math ----------
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const seg = (x, a, b) => clamp((x - a) / (b - a));
+const eOut3 = k => 1 - Math.pow(1 - k, 3);
+const eIn3 = k => k * k * k;
+const eIO3 = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const eOutExpo = k => k >= 1 ? 1 : 1 - Math.pow(2, -10 * k);
+const eOutBack = k => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };
+
+// ---------- polylines ----------
+function arc(cx, cy, r, a0, a1, n = 48) { const p = []; for (let i = 0; i <= n; i++) { const a = lerp(a0, a1, i / n); p.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } return p; }
+function ell(cx, cy, rx, ry, n = 48) { const p = []; for (let i = 0; i <= n; i++) { const a = TAU * i / n; p.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]); } return p; }
+function bez(p0, p1, p2, p3, n = 24) { const p = []; for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t; p.push([u*u*u*p0[0] + 3*u*u*t*p1[0] + 3*u*t*t*p2[0] + t*t*t*p3[0], u*u*u*p0[1] + 3*u*u*t*p1[1] + 3*u*t*t*p2[1] + t*t*t*p3[1]]); } return p; }
+function L(...pts) { return pts; }
+function cat(...ps) { const o = []; for (const p of ps) for (const q of p) { const l = o[o.length - 1]; if (!l || l[0] !== q[0] || l[1] !== q[1]) o.push(q); } return o; }
+function zig(x1, y1, x2, y2, n, amp) { const p = [[x1, y1]]; const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy), nx = -dy / l, ny = dx / l; for (let i = 1; i < n; i++) { const k = i / n, s = (i % 2 ? 1 : -1) * amp; p.push([x1 + dx * k + nx * s, y1 + dy * k + ny * s]); } p.push([x2, y2]); return p; }
+function rrect(x, y, w, h, r) { return cat(arc(x + w - r, y + r, r, -Math.PI / 2, 0, 8), arc(x + w - r, y + h - r, r, 0, Math.PI / 2, 8), arc(x + r, y + h - r, r, Math.PI / 2, Math.PI, 8), arc(x + r, y + r, r, Math.PI, Math.PI * 1.5, 8), [[x + w - r, y]]); }
+function plen(p) { let s = 0; for (let i = 1; i < p.length; i++) s += Math.hypot(p[i][0] - p[i-1][0], p[i][1] - p[i-1][1]); return s; }
+function tracePartial(c, p, frac) {
+  c.beginPath(); c.moveTo(p[0][0], p[0][1]);
+  if (frac >= 1) { for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]); return; }
+  const target = plen(p) * frac; let s = 0;
+  for (let i = 1; i < p.length; i++) {
+    const d = Math.hypot(p[i][0] - p[i-1][0], p[i][1] - p[i-1][1]);
+    if (s + d >= target) { const k = (target - s) / d; c.lineTo(lerp(p[i-1][0], p[i][0], k), lerp(p[i-1][1], p[i][1], k)); return; }
+    s += d; c.lineTo(p[i][0], p[i][1]);
+  }
+}
+function pointAt(p, frac) { const target = plen(p) * clamp(frac); let s = 0; for (let i = 1; i < p.length; i++) { const d = Math.hypot(p[i][0] - p[i-1][0], p[i][1] - p[i-1][1]); if (s + d >= target) { const k = (target - s) / (d || 1); return [lerp(p[i-1][0], p[i][0], k), lerp(p[i-1][1], p[i][1], k), Math.atan2(p[i][1] - p[i-1][1], p[i][0] - p[i-1][0])]; } s += d; } const n = p.length; return [p[n-1][0], p[n-1][1], 0]; }
+function stroke(c, p, w, col, frac = 1, closed = false) { if (frac <= 0) return; c.lineWidth = w; c.strokeStyle = col; c.lineCap = 'round'; c.lineJoin = 'round'; tracePartial(c, p, frac); if (closed && frac >= 1) c.closePath(); c.stroke(); }
+function fill(c, p, col) { c.beginPath(); c.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]); c.closePath(); c.fillStyle = col; c.fill(); }
+// parts: {p, w, c:'ink'|'red'|'paper', f:null|'ink'|'paper'|'red', cl:closed}
+function drawParts(c, parts, prog, pal, o = {}) {
+  const n = parts.length, span = o.span ?? 0.35, step = (1 - span) / Math.max(1, n - 1);
+  parts.forEach((q, k) => {
+    const lp = prog >= 1 ? 1 : clamp((prog - k * step) / span);
+    if (lp <= 0) return;
+    const col = o.allRed ? pal.red : pal[q.c || 'ink'];
+    if (q.f && lp >= 1) fill(c, q.p, o.allRed && q.f !== 'paper' ? pal.paper : pal[q.f]);
+    if (o.dash) c.setLineDash(o.dash);
+    stroke(c, q.p, q.w * (o.wMul || 1), col, lp, q.cl);
+    if (o.dash) c.setLineDash([]);
+  });
+}
+
+// ---------- motorcycles (side view, facing right, ground y = 0) ----------
+function wheelParts(P, cx, cy, R, ang, kind = 'spoke', tw = 13) {
+  P.push({ p: arc(cx, cy, R, 0, TAU, 72), w: tw, cl: true });
+  P.push({ p: arc(cx, cy, R - tw * 0.85, 0, TAU, 72), w: 2, cl: true });
+  P.push({ p: arc(cx, cy, R * 0.14, 0, TAU, 20), w: 3, f: 'paper', cl: true });
+  if (kind === 'spoke') for (let i = 0; i < 20; i++) {
+    const a = ang + i * TAU / 20, b = a + (i % 2 ? 0.32 : -0.32);
+    P.push({ p: L([cx + R * .14 * Math.cos(a), cy + R * .14 * Math.sin(a)], [cx + (R - tw) * Math.cos(b), cy + (R - tw) * Math.sin(b)]), w: 1.4 });
+  } else for (let i = 0; i < 6; i++) {
+    const a = ang + i * TAU / 6;
+    P.push({ p: L([cx + R * .14 * Math.cos(a), cy + R * .14 * Math.sin(a)], [cx + (R - tw) * Math.cos(a + .12), cy + (R - tw) * Math.sin(a + .12)]), w: 6 });
+  }
+}
+function finnedCylinder(P, x0, y0, x1, y1, wid, fins) {   // base (x0,y0) to head (x1,y1)
+  const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy), nx = -dy / l * wid / 2, ny = dx / l * wid / 2;
+  P.push({ p: L([x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny]), w: 3.5, f: 'paper', cl: true });
+  for (let i = 1; i <= fins; i++) { const k = i / (fins + 1), fx = x0 + dx * k, fy = y0 + dy * k, e = 1.35; P.push({ p: L([fx + nx * e, fy + ny * e], [fx - nx * e, fy - ny * e]), w: 3 }); }
+}
+function bikeParts(type, ang, o = {}) {
+  const P = [];
+  if (type === '1901') {
+    const R = 112, rx = -235, fx = 235, ay = -R, bb = [-5, -125];
+    wheelParts(P, rx, ay, R, ang, 'spoke', 7); wheelParts(P, fx, ay, R, ang, 'spoke', 7);
+    P.push({ p: L([-45, -335], bb), w: 6 }, { p: L([-45, -335], [150, -342]), w: 6 }, { p: L([150, -330], bb), w: 6 });
+    P.push({ p: L(bb, [rx, ay]), w: 5 }, { p: L([-45, -335], [rx, ay]), w: 5 });
+    P.push({ p: L([152, -350], [160, -300]), w: 8 }, { p: L([160, -300], [fx, ay]), w: 5 });
+    P.push({ p: cat(bez([150, -352], [130, -385], [100, -380], [80, -368])), w: 5 });
+    P.push({ p: cat(L([-95, -352], [-15, -358]), L([-15, -358], [-25, -342], [-90, -340])), w: 3, f: 'ink', cl: true });
+    P.push({ p: rrect(20, -330, 110, 30, 8), w: 3, f: 'paper', cl: true });              // hanging fuel tank
+    P.push({ p: arc(bb[0], bb[1], 26, 0, TAU, 20), w: 3, cl: true });
+    P.push({ p: L(bb, [bb[0] + 48 * Math.cos(ang * 0.6), bb[1] + 48 * Math.sin(ang * 0.6)]), w: 5 });
+    finnedCylinder(P, 205, -330, 215, -415, 52, 6);                                       // engine ahead of the head
+    P.push({ p: rrect(180, -340, 62, 46, 10), w: 3.5, f: 'paper', cl: true });
+    P.push({ p: L([156, -335], [182, -330]), w: 5 }, { p: L([160, -305], [184, -302]), w: 5 });
+    P.push({ p: L([208, -322], [rx + 2, ay - 62]), w: 3, c: 'red' }, { p: L([212, -300], [rx + 2, ay + 62]), w: 3, c: 'red' });  // rawhide belt
+    P.push({ p: arc(rx, ay, 62, 0, TAU, 40), w: 2.5, c: 'red', cl: true });
+    return P;
+  }
+  if (type === 'flea42' || type === 'fleaEV') {
+    const ev = type === 'fleaEV', R = ev ? 82 : 70, rx = ev ? -185 : -160, fx = ev ? 185 : 160, ay = -R;
+    const hx = ev ? 128 : 112, hy = ev ? -272 : -228;
+    wheelParts(P, rx, ay, R, ang, ev ? 'cast' : 'spoke', ev ? 12 : 11); wheelParts(P, fx, ay, R, ang, ev ? 'cast' : 'spoke', ev ? 12 : 11);
+    // girder fork: parallelogram + braces
+    P.push({ p: L([fx, ay], [hx, hy]), w: 5 }, { p: L([fx + 16, ay - 8], [hx + 16, hy - 8]), w: 5 });
+    for (let k = 1; k < 4; k++) { const a = [lerp(fx, hx, k / 4), lerp(ay, hy, k / 4)]; P.push({ p: L(a, [a[0] + 16, a[1] - 8]), w: 3 }); }
+    P.push({ p: arc(fx + 8, ay - 4, R + 10, Math.PI * 1.15, Math.PI * 1.75, 24), w: 4 });
+    P.push({ p: arc(rx, ay, R + 10, Math.PI * 1.0, Math.PI * 1.8, 24), w: 4 });
+    if (ev) {
+      P.push({ p: arc(hx + 34, hy + 12, 30, 0, TAU, 32), w: 4, f: 'paper', cl: true });
+      P.push({ p: arc(hx + 34, hy + 12, 18, 0, TAU, 24), w: 2, cl: true });
+      P.push({ p: L([hx, hy - 4], [hx - 30, hy - 34], [hx - 60, hy - 30]), w: 5 });
+      P.push({ p: L([hx - 5, hy + 12], [-60, -250]), w: 6 });
+      P.push({ p: rrect(-80, -232, 160, 120, 18), w: 4, f: 'paper', cl: true });           // battery case
+      for (let k = 1; k < 6; k++) P.push({ p: L([-80 + 160 * k / 6, -222], [-80 + 160 * k / 6, -122]), w: 2.5 });
+      P.push({ p: L([-60, -250], [-175, -262]), w: 8 });                                   // seat
+      P.push({ p: L([-40, -110], [rx, ay]), w: 6 }, { p: L([-150, -120], [-70, -235]), w: 5 });
+      P.push({ p: L([10, -105], [rx + 4, ay - 40]), w: 2.5, c: 'red' }, { p: L([10, -80], [rx + 4, ay + 40]), w: 2.5, c: 'red' });
+    } else {
+      P.push({ p: L([hx, hy], [hx - 28, hy - 24], [hx - 48, hy - 22]), w: 4 });
+      P.push({ p: L([hx - 4, hy + 18], [-50, -200], [rx, ay]), w: 5 }, { p: L([hx - 2, hy + 30], [40, -60], [-40, -55], [-50, -195]), w: 5 });
+      P.push({ p: cat(bez([100, -198], [85, -240], [-15, -238], [-35, -208]), L([-35, -208], [100, -198])), w: 3.5, f: 'paper', cl: true });
+      P.push({ p: L([-45, -215], [-100, -222], [-105, -210], [-50, -206]), w: 3, f: 'ink', cl: true });
+      P.push({ p: zig(-95, -208, -95, -170, 6, 6), w: 2 });
+      P.push({ p: rrect(-45, -110, 90, 52, 14), w: 3.5, f: 'paper', cl: true });
+      finnedCylinder(P, -5, -108, 5, -178, 40, 6);
+      P.push({ p: cat(bez([10, -150], [45, -120], [40, -55], [0, -48]), L([0, -48], [-235, -55])), w: 7 });
+    }
+    return P;
+  }
+  // big-bike family: classic | cafe | roadster | adv
+  const adv = type === 'adv', lift = adv ? -38 : 0;
+  const Rr = 92, Rf = adv ? 108 : 92, rx = -205, fx = adv ? 228 : 205;
+  const hy = -262 + lift, hx = 146;
+  wheelParts(P, rx, -Rr, Rr, ang, type === 'cafe' && o.alloy ? 'cast' : 'spoke'); wheelParts(P, fx, -Rf, Rf, ang, 'spoke');
+  const fender = (cx, cy, r0, r1, a0, a1) => ({ p: cat(arc(cx, cy, r1, a0, a1, 30), arc(cx, cy, r0, a1, a0, 30)), w: 3, f: 'ink', cl: true });
+  P.push(type === 'cafe' ? fender(rx, -Rr, Rr + 8, Rr + 20, Math.PI * 1.3, Math.PI * 1.75) : fender(rx, -Rr, Rr + 8, Rr + 24, Math.PI * 0.97, Math.PI * 1.86));
+  if (adv) P.push({ p: L([hx + 30, hy + 70], [hx + 95, hy + 60], [hx + 80, hy + 80], [hx + 30, hy + 85]), w: 4, f: 'ink', cl: true });
+  else P.push(type === 'cafe' ? fender(fx, -Rf, Rf + 8, Rf + 18, Math.PI * 1.25, Math.PI * 1.7) : fender(fx, -Rf, Rf + 8, Rf + 22, Math.PI * 1.1, Math.PI * 1.92));
+  { const dx = hx - fx, dy = hy + Rf, l = Math.hypot(dx, dy), nx = -dy / l * 9, ny = dx / l * 9;
+    P.push({ p: L([fx + nx, -Rf + ny], [hx + nx, hy + ny], [hx - nx, hy - ny], [fx - nx, -Rf - ny]), w: 3, f: 'ink', cl: true });
+    P.push({ p: L([lerp(fx, hx, .55) + nx * 1.6, lerp(-Rf, hy, .55) + ny * 1.6], [hx + nx * 1.6, hy + ny * 1.6], [hx - nx * 1.6, hy - ny * 1.6], [lerp(fx, hx, .55) - nx * 1.6, lerp(-Rf, hy, .55) - ny * 1.6]), w: 3, f: 'paper', cl: true }); }
+  P.push({ p: L([hx, hy], [hx - 10, hy - 40]), w: 10 });
+  if (type === 'cafe') P.push({ p: L([hx - 8, hy - 28], [hx + 40, hy - 14]), w: 6 });
+  else if (adv) P.push({ p: cat(bez([hx - 8, hy - 40], [hx - 20, hy - 80], [hx - 50, hy - 80], [hx - 70, hy - 72])), w: 6 });
+  else P.push({ p: cat(bez([hx - 8, hy - 38], [hx - 25, hy - 75], [hx - 55, hy - 75], [hx - 75, hy - 66])), w: 6 });
+  P.push({ p: arc(hx + 26, hy + 18, 25, 0, TAU, 28), w: 4, f: 'paper', cl: true });
+  if (adv) P.push({ p: L([hx + 18, hy - 10], [hx + 34, hy - 95], [hx + 8, hy - 100], [hx + 2, hy - 20]), w: 3, f: 'paper', cl: true });
+  // frame
+  P.push({ p: L([hx - 6, hy - 25], [-60, -270 + lift], [-130, -205 + lift], [rx, -Rr]), w: 7 });
+  P.push({ p: L([hx - 4, hy + 5], [70, -120 + lift / 2], [40, -55], [-75, -55], [-80, -255 + lift]), w: 7 });
+  P.push({ p: L([-80, -100], [rx, -Rr]), w: 7 });
+  if (!adv && type !== 'cafe') { P.push({ p: L([-88, -250], [-160, -245], [-160, -160], [-88, -160]), w: 4, f: 'paper', cl: true }); P.push({ p: arc(-124, -205, 13, 0, TAU, 20), w: 3, cl: true }); }
+  P.push({ p: zig(-168, -120, -108, -262 + lift, 9, 7), w: 3 }, { p: L([-168, -120], [-108, -262 + lift]), w: 2 });
+  P.push({ p: L([-30, -80], [rx, -Rr]), w: 3 });
+  // engine
+  const ey = lift / 2;
+  if (!o.twin && !adv) P.push({ p: rrect(-150, -128, 72, 66, 14), w: 4, f: 'paper', cl: true });
+  P.push({ p: rrect(-86, -148 + ey, 162, 102, 32), w: 4, f: 'paper', cl: true });
+  P.push({ p: arc(-40, -95 + ey, 22, 0, TAU, 20), w: 2.5, cl: true });
+  finnedCylinder(P, -5, -138 + ey, 18, -238 + ey, 64, 7);
+  P.push({ p: rrect(-18, -262 + ey, 72, 26, 6).map(([x, y]) => [x - 10, y]), w: 3.5, f: 'paper', cl: true });
+  // tank
+  const tank = type === 'cafe'
+    ? cat(bez([hx - 14, hy - 4], [hx - 30, hy - 58], [-40, hy - 62], [-78, hy - 26]), bez([-78, hy - 26], [-60, hy - 2], [60, hy + 10], [hx - 14, hy - 4]))
+    : cat(bez([hx - 18, hy - 6], [hx - 30, hy - 68], [-10, hy - 70], [-58, hy - 24]), bez([-58, hy - 24], [-40, hy + 6], [70, hy + 14], [hx - 18, hy - 6]));
+  P.push({ p: tank, w: 4.5, f: 'paper', cl: true });
+  P.push({ p: type === 'cafe' ? bez([hx - 30, hy - 22], [hx - 50, hy - 48], [-30, hy - 48], [-62, hy - 24]) : bez([hx - 34, hy - 20], [hx - 50, hy - 52], [0, hy - 54], [-44, hy - 22]), w: 4, c: 'red' });
+  // seat
+  if (type === 'classic') { P.push({ p: L([-62, -286], [-150, -298], [-158, -278], [-72, -270]), w: 3, f: 'ink', cl: true }); P.push({ p: zig(-140, -280, -140, -232, 7, 7), w: 2.5 }); }
+  else if (type === 'cafe') P.push({ p: L([-70, -286], [-195, -292], [-212, -322], [-222, -320], [-210, -272], [-72, -270]), w: 3, f: 'ink', cl: true });
+  else P.push({ p: L([-58, -284 + lift], [-222, -288 + lift], [-226, -268 + lift], [-62, -265 + lift]), w: 3, f: 'ink', cl: true });
+  if (adv) { P.push({ p: L([-226, -295 + lift], [-300, -298 + lift], [-300, -284 + lift]), w: 5 }, { p: L([-250, -290 + lift], [-220, -220]), w: 4 }); }
+  // exhaust: one pipe (singles) or two (twins)
+  const pipes = o.twin ? [0, 20] : [0];
+  for (const d of pipes) {
+    if (adv) P.push({ p: cat(bez([28, -205 + ey], [90, -170], [70, -70], [10, -64]), L([10, -64], [-130, -110]), L([-130, -110], [-200, -210]), L([-200, -210], [-270, -232])), w: 9 });
+    else {
+      const up = type === 'cafe' ? 22 : 0;
+      P.push({ p: cat(bez([28, -200 + d], [92, -170 + d], [82, -50 + d], [0, -42 + d]), L([0, -42 + d], [-120, -50 + d - up / 2])), w: 9 });
+      P.push({ p: L([-120, -58 + d - up / 2], [-290, -80 + d - up], [-295, -62 + d - up], [-120, -40 + d - up / 2]), w: 3, f: 'ink', cl: true });
+    }
+  }
+  return P;
+}
+function drawBike(c, type, x, gy, s, prog, ang, pal, o = {}) {
+  c.save(); c.translate(x, gy); if (o.rot) c.rotate(o.rot); c.scale(s * (o.flip ? -1 : 1), s);
+  drawParts(c, bikeParts(type, ang, o), prog, pal, o);
+  c.restore();
+}
+
+// ---------- type ----------
+const F = (w, s) => `${w} ${s}px Fraunces`, FI = (w, s) => `${w} ${s}px FrauncesItalic`, M = (w, s) => `${w} ${s}px JBM`;
+function text(str, x, y, font, col, o = {}) { ctx.font = font; ctx.fillStyle = col; ctx.textAlign = o.align || 'left'; ctx.textBaseline = 'alphabetic'; ctx.letterSpacing = o.ls || '0px'; ctx.fillText(str, x, y); ctx.letterSpacing = '0px'; }
+// masked rise: the line slides up out of a slot (never an opacity fade)
+function rise(str, x, y, font, col, k, size, o = {}) {
+  if (k <= 0) return;
+  const e = eOut3(clamp(k));
+  ctx.save(); ctx.beginPath(); ctx.rect(x - 2000, y - size * 1.05, 4000, size * 1.4); ctx.clip();
+  text(str, x, y + (1 - e) * size * 1.2, font, col, o); ctx.restore();
+}
+function wrap(str, font, maxW) { ctx.font = font; const words = str.split(' '), lines = []; let cur = ''; for (const w of words) { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; } if (cur) lines.push(cur); return lines; }
+// caption: red mono label + italic sentence, revealed line by line from beat b0
+function caption(B, b0, x, y, label, sentence, pal, o = {}) {
+  const k = B - b0; if (k <= 0) return;
+  const size = o.size || 64, maxW = o.maxW || 980;
+  ctx.save(); ctx.fillStyle = pal.red; ctx.fillRect(x, y - 34, 56 * eOut3(seg(k, 0, .35)), 5); ctx.restore();
+  rise(label, x + (o.ruleGap ?? 76), y - 20, M(700, 30), pal.red, seg(k, 0, .4), 30, { ls: '3px' });
+  wrap(sentence, FI(400, size), maxW).forEach((ln, i) => rise(ln, x, y + 60 + i * size * 1.12, FI(400, size), pal.ink, seg(k, .12 + i * .1, .62 + i * .1), size));
+}
+
+// ---------- odometer ----------
+const YEARS = [[0, 1851, 2.5], [6, 1893, .8], [9, 1894, .4], [16, 1901, .6], [24, 1932, .8], [32, 1942, .8], [40, 1955, .8], [48, 1967, .6], [51, 1970, .6], [54, 1994, 4], [60, 2008, .5], [62, 2013, .5], [65, 2016, .5], [68, 2018, .5], [76, 2026, 1]];
+function yearAt(B) { let prev = 1800, cur = YEARS[0]; for (let i = 0; i < YEARS.length; i++) { if (YEARS[i][0] <= B) { prev = i ? YEARS[i - 1][1] : 1800; cur = YEARS[i]; } } return lerp(prev, cur[1], eIO3(seg(B, cur[0], cur[0] + cur[2]))); }
+function odometer(v, x, y, size, col, o = {}) {        // (x, y) = top-left of the digit window
+  const cw = size * 0.6, h = size * 0.9;
+  ctx.font = F(o.w || 800, size); ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < 4; i++) {
+    const p = Math.pow(10, 3 - i), d = Math.floor(v / p) % 10, rem = v % p;
+    const frac = i === 3 ? v % 1 : Math.max(0, rem - (p - 1));
+    const cx = x + cw * i + cw / 2;
+    ctx.save(); ctx.beginPath(); ctx.rect(cx - cw / 2, y, cw, h); ctx.clip();
+    ctx.fillText(String(d), cx, y + h / 2 - frac * h + size * 0.04);
+    ctx.fillText(String((d + 1) % 10), cx, y + h / 2 + (1 - frac) * h + size * 0.04);
+    ctx.restore();
+  }
+  return cw * 4;
+}
+
+// ---------- texture + camera ----------
+let GRAIN = null;
+function buildGrain() {                                  // a constant asset, seeded once
+  const g = document.createElement('canvas'); g.width = g.height = 512; const gc = g.getContext('2d');
+  const id = gc.createImageData(512, 512), r = mulberry32(7);
+  for (let i = 0; i < id.data.length; i += 4) { const v = 128 + (r() - .5) * 90; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; }
+  gc.putImageData(id, 0, 0); GRAIN = g;
+}
+function grain(frame, alpha) {
+  const r = mulberry32(1000 + frame); const ox = Math.floor(r() * 512), oy = Math.floor(r() * 512);
+  ctx.save(); ctx.globalAlpha = alpha; ctx.globalCompositeOperation = 'overlay';
+  for (let x = -ox; x < W; x += 512) for (let y = -oy; y < H; y += 512) ctx.drawImage(GRAIN, x, y);
+  ctx.restore();
+}
+const HITS = [[6, 9], [9, 7], [16, 16], [24, 8], [28, 6], [36, 7], [48, 3], [49, 3], [50, 3], [51, 3], [52, 3], [53, 3], [60, 6], [62, 6], [65, 6], [68, 9], [82, 18]];
+function shake(B) { let dx = 0, dy = 0; HITS.forEach(([b, s], k) => { const d = (B - b) * PER; if (d < 0 || d > .5) return; const e = s * Math.exp(-d / .09); dx += e * Math.sin(d * 151 + k); dy += e * Math.cos(d * 127 + k * 2); }); return [dx, dy]; }
+function camera(cx, cy, s, rot = 0) { ctx.translate(W / 2, H / 2); ctx.rotate(rot); ctx.scale(s, s); ctx.translate(-cx, -cy); }
+function bg(col) { ctx.fillStyle = col; ctx.fillRect(-W, -H, W * 3, H * 3); }
+function groundDashes(y, x0, x1, speed, t, col, w = 3) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); const off = (t * speed) % 120; for (let x = x0 - off; x < x1; x += 120) { ctx.moveTo(Math.max(x0, x), y); ctx.lineTo(Math.min(x1, x + 60), y); } ctx.stroke(); }
+
+// ============================================================================
+// SCENES — each paints itself from the global beat B (fractional) and time t.
+// ============================================================================
+const S = [];
+// 1 · 1851 · the needle ---------------------------------------------------------
+S.push([0, (B, t) => {
+  bg(PAPER);
+  const z = lerp(4.2, 1.18, eOutExpo(seg(B, 0, 3.2)));
+  ctx.save(); camera(lerp(1535, 1010, eOutExpo(seg(B, 0, 3.2))), lerp(520, 600, seg(B, 0, 3)), z, lerp(-.12, 0, eOut3(seg(B, 0, 3))));
+  // ruler, one stretch per beat
+  ctx.strokeStyle = INK; ctx.lineWidth = 2;
+  for (let i = 0; i <= 70; i++) { const x = 160 + i * 20, k = seg(B, 1 + i / 70 * 4, 1.2 + i / 70 * 4); if (k <= 0) continue; const h = i % 10 === 0 ? 34 : i % 5 === 0 ? 22 : 12; ctx.beginPath(); ctx.moveTo(x, 640); ctx.lineTo(x, 640 + h * eOut3(k)); ctx.stroke(); if (i % 10 === 0) text(String(i / 2), x, 705, M(500, 20), INK, { align: 'center' }); }
+  stroke(ctx, L([160, 640], [160 + 1400 * eOut3(seg(B, 1, 5.2)), 640]), 2, INK);
+  // needle
+  const nd = cat(L([70, 520]), bez([70, 520], [400, 500], [1400, 497], [1500, 497]), arc(1580, 520, 23, -Math.PI / 2, Math.PI / 2, 16), bez([1500, 543], [1400, 543], [400, 540], [70, 520]));
+  fill(ctx, nd, INK);
+  stroke(ctx, bez([300, 512], [700, 504], [1200, 503], [1460, 504]), 2, PAPER);
+  fill(ctx, rrect(1488, 512, 100, 16, 8), PAPER);
+  // red thread whips through the eye
+  const th = cat(bez([2300, 80], [1900, 140], [1560, 300], [1540, 520]), bez([1540, 520], [1520, 760], [1150, 820], [900, 760]), bez([900, 760], [700, 715], [400, 700], [-300, 760]));
+  stroke(ctx, th, 7, RED, lerp(.18, 1, eOut3(seg(B, 0, 1.6))));
+  ctx.restore();
+  odometer(yearAt(B), 120, 110, 240, INK);
+  caption(B, 2, 120, 900, '1851 · REDDITCH, ENGLAND', 'George Townsend starts making sewing needles.', DAY);
+}]);
+// 2 · 1893 · made like a gun ----------------------------------------------------
+S.push([6, (B, t) => {
+  bg(PAPER);
+  const k = B - 6, slam = B >= 9;
+  ctx.save(); camera(960 + k * 14, 540, 1 + k * .015);
+  const top = 400, bot = 560, by = 480, br = 36, x0 = -60, x1 = 1440 * eOut3(seg(k, 0, .6)) + 0.001;
+  // section hatching between the barrel wall and the bore
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, top, x1 - x0, by - br - top); ctx.rect(x0, by + br, x1 - x0, bot - by - br); ctx.clip();
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); for (let x = x0 - 200; x < x1 + 200; x += 16) { ctx.moveTo(x, bot); ctx.lineTo(x + 160, top); } ctx.stroke(); ctx.restore();
+  stroke(ctx, L([x0, top], [x1, top]), 5, INK); stroke(ctx, L([x0, bot], [x1, bot]), 5, INK);
+  stroke(ctx, L([x0, by - br], [x1, by - br]), 3, INK); stroke(ctx, L([x0, by + br], [x1, by + br]), 3, INK);
+  // rifling: the thread twists into a helix and spins
+  for (const ph of [0, Math.PI]) { const p = []; for (let x = x0; x <= x1; x += 6) p.push([x, by + br * .82 * Math.sin(x / 70 - k * 9 + ph)]); stroke(ctx, p, 4, RED); }
+  // muzzle end-view
+  if (x1 > 1400) {
+    const mx = 1660, r = 150, a0 = k * 3;
+    stroke(ctx, arc(mx, by, r, 0, TAU, 80), 5, INK, eOut3(seg(k, .5, 1.2)));
+    const g = []; for (let i = 0; i <= 120; i++) { const a = a0 + TAU * i / 120, rr = (Math.floor(i / 10) % 2 ? 60 : 70); g.push([mx + rr * Math.cos(a), by + rr * Math.sin(a)]); }
+    stroke(ctx, g, 3, RED, eOut3(seg(k, .7, 1.4)));
+    text('MUZZLE', mx, by + r + 50, M(600, 22), INK, { align: 'center', ls: '4px' });
+  }
+  ctx.restore();
+  odometer(yearAt(B), 120, 90, 230, INK);
+  if (!slam) caption(B, 6.4, 120, 780, '1893 · ROYAL SMALL ARMS FACTORY, ENFIELD', 'A contract to make precision rifle parts.', DAY);
+  else {
+    const e = eOutBack(seg(B, 9, 9.35));
+    ctx.save(); ctx.translate(120, 880); ctx.rotate(-0.035); ctx.scale(lerp(1.35, 1, e), lerp(1.35, 1, e));
+    text('MADE LIKE A GUN', 0, 0, F(900, 158), INK, { ls: '-2px' });
+    ctx.fillStyle = RED; ctx.fillRect(4, 26, 1460 * eOut3(seg(B, 9.2, 10)), 10);
+    ctx.restore();
+    rise('1894 · THE BICYCLES BECOME “ROYAL ENFIELD”', 124, 990, M(600, 28), RED, seg(B, 9.6, 10.2), 28, { ls: '3px' });
+  }
+}]);
+// 3 · bicycles first -------------------------------------------------------------
+S.push([12, (B, t) => {
+  bg(PAPER);
+  const k = B - 12, cx = 1250, cy = 540, R = 400;
+  const zoom = 1 + 5.5 * eIn3(seg(k, 2.6, 4)), spin = k * .6 + 6 * eIn3(seg(k, 2, 4));
+  ctx.save(); camera(lerp(960, cx, seg(k, 2.4, 3.6)), cy, zoom, spin * .05);
+  stroke(ctx, arc(cx, cy, R, -Math.PI / 2 + spin, -Math.PI / 2 + spin + TAU, 120), 18, RED, eOut3(seg(k, 0, 1.6)));
+  stroke(ctx, arc(cx, cy, R - 26, 0, TAU, 120), 3, INK, eOut3(seg(k, 0, .8)));
+  stroke(ctx, arc(cx, cy, 34, 0, TAU, 30), 5, INK, eOut3(seg(k, 0, .4)));
+  for (let g = 0; g < 4; g++) for (let i = 0; i < 9; i++) {
+    const n = g * 9 + i, a = spin + n * TAU / 36, b = a + (n % 2 ? .38 : -.38), e = eOut3(seg(k, g + i * .03, g + .35 + i * .03));
+    if (e > 0) stroke(ctx, L([cx + 34 * Math.cos(a), cy + 34 * Math.sin(a)], [cx + lerp(34, R - 26, e) * Math.cos(lerp(a, b, e)), cy + lerp(34, R - 26, e) * Math.sin(lerp(a, b, e))]), 2.2, INK);
+  }
+  ctx.restore();
+  if (zoom < 1.4) {
+    rise('THE 1890s', 120, 380, M(600, 28), RED, seg(k, .2, .6), 28, { ls: '4px' });
+    rise('Bicycles', 112, 540, FI(400, 150), INK, seg(k, .3, .8), 150);
+    rise('first.', 112, 690, FI(400, 150), INK, seg(k, 1, 1.5), 150);
+  }
+}]);
+// 4 · 1901 · the first motorcycle — the drop ------------------------------------
+S.push([16, (B, t) => {
+  const k = B - 16, wipe = eIO3(seg(k, 2, 2.4));
+  bg(RED);
+  if (wipe > 0) { ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W * wipe, H); }
+  const gy = 800, vib = Math.sin(k * TAU) * 3 * Math.exp(-((k % 1) * 4));
+  ctx.save(); camera(960, 540, lerp(1.25, 1, eOut3(seg(k, 0, 2))));
+  groundDashes(gy, -200, 2200, 900, t, INK);
+  drawBike(ctx, '1901', 1050, gy + vib, 1.22, eOut3(seg(k, 0, 1.6)), -t * 7, { ink: INK, paper: wipe > .6 ? PAPER : RED, red: wipe > .6 ? RED : INK });
+  ctx.restore();
+  // patent callouts
+  const call = (b, x0, y0, x1, y1, s) => { const e = eOut3(seg(B, b, b + .4)); if (e <= 0) return; stroke(ctx, L([x0, y0], [lerp(x0, x1, e), lerp(y0, y1, e)]), 2, INK); stroke(ctx, arc(x0, y0, 7, 0, TAU, 16), 3, INK); rise(s, x1 + 14, y1 + 9, M(600, 26), INK, seg(B, b + .2, b + .6), 26, { ls: '3px' }); };
+  call(20, 1310, 335, 1460, 230, 'ENGINE · 1½ HP');
+  call(21, 900, 620, 1440, 700, 'RAWHIDE BELT DRIVE');
+  odometer(yearAt(B), 120, 90, 230, INK);
+  caption(B, 18.4, 120, 940, '1901 · THE FIRST ROYAL ENFIELD MOTORCYCLE', 'Engine ahead of the handlebars.', DAY, { maxW: 1100 });
+}]);
+// 5 · 1932 · Bullet --------------------------------------------------------------
+S.push([24, (B, t) => {
+  bg(PAPER);
+  const k = B - 24, gy = 900;
+  const punch = eIO3(seg(k, 4, 4.5));
+  ctx.save(); camera(lerp(960, 1080, punch), lerp(540, 700, punch), lerp(1, 1.5, punch));
+  const word = 'BULLET'; ctx.font = F(900, 440); let x = 40;
+  for (let i = 0; i < word.length; i++) { const e = eOutBack(seg(k, i * .5, i * .5 + .3)); const w = ctx.measureText(word[i]).width; if (e > 0) { ctx.save(); ctx.translate(x, 590 + (1 - e) * -120); text(word[i], 0, 0, F(900, 440), INK, { ls: '-6px' }); ctx.restore(); } x += w - 6; }
+  const arrive = eOutExpo(seg(k, 0, 1.2)), bx = lerp(-700, 1060, arrive);
+  const sl = 1 - seg(k, .6, 1.6);
+  if (sl > 0) for (let i = 0; i < 7; i++) { const y = gy - 60 - i * 55, len = (400 + (i * 137) % 300) * sl; stroke(ctx, L([bx - 380 - len, y], [bx - 380, y]), i % 3 ? 3 : 5, i % 3 ? INK : RED); }
+  groundDashes(gy, -200, 2200, 200 * (1 - arrive) + 60, t, INK);
+  drawBike(ctx, 'classic', bx, gy, 1.36, 1, -t * 9 * (1.2 - arrive), DAY);
+  if (punch > .9) { const e = eOut3(seg(k, 4.6, 5)); stroke(ctx, L([bx + 40, gy - 230], [lerp(bx + 40, bx + 260, e), lerp(gy - 230, gy - 330, e)]), 2, INK); stroke(ctx, arc(bx + 40, gy - 230, 6, 0, TAU, 12), 3, INK); rise('SINGLE CYLINDER', bx + 270, gy - 322, M(700, 22), INK, seg(k, 4.8, 5.2), 22, { ls: '3px' }); }
+  ctx.restore();
+  odometer(yearAt(B), 1440, 905, 170, INK);
+  caption(B, 25.6, 120, 960, '1932 · OLYMPIA SHOW, LONDON', 'The Bullet arrives.', DAY);
+}]);
+// 6 · 1942 · Flying Flea, by parachute — night ---------------------------------
+S.push([32, (B, t) => {
+  bg(INK);
+  const k = B - 32, pal = NIGHT, gy = 860;
+  const land = eOut3(seg(k, 0, 4)), y = lerp(260, gy, land), sway = Math.sin(k * 2.4) * .06 * (1 - seg(k, 3.6, 4));
+  const push = eIO3(seg(k, 4.2, 7.5));
+  ctx.save(); camera(lerp(960, 1010, push), lerp(540, 700, push), lerp(1, 1.5, push));
+  // terrain
+  ctx.strokeStyle = PAPER; ctx.lineWidth = 2;
+  const hill = []; for (let x = 0; x <= W; x += 20) hill.push([x, gy - 60 - 40 * Math.sin(x / 260) - 25 * Math.sin(x / 97 + 1)]);
+  stroke(ctx, hill, 2, PAPER, eOut3(seg(k, 0, 1))); stroke(ctx, L([0, gy], [W, gy]), 3, PAPER);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, gy, W, H - gy); ctx.clip(); ctx.beginPath(); for (let x = -200; x < W; x += 24) { ctx.moveTo(x, H); ctx.lineTo(x + 160, gy); } ctx.globalAlpha = .35; ctx.stroke(); ctx.restore();
+  // canopy + rigging + cradle + Flea
+  const cx = 1240, collapse = eOut3(seg(k, 4, 5.5));
+  ctx.save(); ctx.translate(cx + collapse * 260, y); ctx.rotate(sway);
+  const cy = -540 + collapse * 380, wv = 300 * (1 + collapse * .5), hv = 170 * (1 - collapse * .75);
+  if (collapse < 1) {
+    const dome = cat(arc(0, cy, wv, Math.PI, TAU, 40).map(([px, py]) => [px, cy + (py - cy) * hv / wv]));
+    fill(ctx, cat(dome, L([wv, cy], [-wv, cy])), RED);
+    for (let i = 1; i < 6; i++) { const a = Math.PI + Math.PI * i / 6; stroke(ctx, L([wv * Math.cos(a), cy + hv * Math.sin(a)], [wv * Math.cos(a) * .9, cy]), 2, INK); }
+    for (let i = 0; i <= 6; i++) stroke(ctx, L([lerp(-wv, wv, i / 6), cy], [lerp(-120, 120, i / 6) * (1 - collapse), -250]), 1.5, PAPER);
+  }
+  ctx.restore();
+  const by = Math.min(y, gy);
+  ctx.save(); ctx.translate(cx, by); ctx.rotate(sway * (1 - collapse));
+  const cage = 1 - seg(k, 3.8, 4.4);
+  if (cage > 0) { ctx.globalAlpha = 1; stroke(ctx, rrect(-260, -260, 520, 262, 30), 4, PAPER, cage); stroke(ctx, L([-200, -260], [-200, 0]), 3, PAPER, cage); stroke(ctx, L([200, -260], [200, 0]), 3, PAPER, cage); }
+  drawBike(ctx, 'flea42', 0, 0, 1.05, eOut3(seg(k, 0, 1.4)), 0, pal);
+  ctx.restore();
+  ctx.restore();
+  // morse: R E
+  const code = [['·', 2], ['−', 2.25], ['·', 2.75], ['·', 3.25], ['·', 5], ['−', 5.25], ['·', 5.75], ['·', 6.25]];
+  code.forEach(([c, b], i) => { if (k >= b) text(c, 120 + i * 46 + (i > 3 ? 40 : 0), 420, F(800, 64), RED); });
+  if (k >= 2) text('MORSE · R E', 120, 470, M(500, 22), PAPER, { ls: '4px' });
+  odometer(yearAt(B), 120, 90, 230, PAPER);
+  caption(B, 33.5, 120, 600, '1942 · THE FLYING FLEA', '125 cc, light enough to drop by parachute.', pal, { maxW: 640 });
+}]);
+// 7 · 1955 · Madras --------------------------------------------------------------
+S.push([40, (B, t) => {
+  bg(PAPER);
+  const k = B - 40;
+  ctx.save(); camera(960 + k * 6, 540, 1.02 - k * .002);
+  ctx.globalAlpha = .28;
+  for (let i = 0; i < 7; i++) stroke(ctx, bez([0, 140 + i * 130], [600, 110 + i * 132], [1300, 120 + i * 134], [W, 160 + i * 128]), 1.5, INK, eOut3(seg(k, i * .1, .8 + i * .1)));
+  for (let i = 0; i < 12; i++) stroke(ctx, bez([100 + i * 160, 0], [80 + i * 162, 400], [70 + i * 165, 700], [60 + i * 168, H]), 1.5, INK, eOut3(seg(k, .2 + i * .05, 1 + i * .05)));
+  ctx.globalAlpha = 1;
+  const A = [620, 330], Bp = [1560, 650];
+  const route = bez(A, [900, 0], [1500, 180], Bp, 80);
+  const pr = eIO3(seg(k, 0, 3));
+  stroke(ctx, route, 5, RED, pr);
+  const [hx, hy, ha] = pointAt(route, pr);
+  if (pr < 1) drawBike(ctx, 'classic', hx, hy + 22, .16, 1, -t * 9, DAY, { rot: ha });
+  for (const [p, b, name, co] of [[A, 0, 'REDDITCH', '52.31°N  1.94°W'], [Bp, 3, 'MADRAS', '13.08°N  80.27°E']]) {
+    const e = eOutBack(seg(k, b, b + .4)); if (e <= 0) continue;
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(p[0], p[1], 12 * e, 0, TAU); ctx.fill();
+    rise(name, p[0] + 24, p[1] + 50, F(800, 44), INK, seg(k, b, b + .4), 44);
+    rise(co, p[0] + 26, p[1] + 84, M(500, 20), INK, seg(k, b + .1, b + .5), 20, { ls: '2px' });
+  }
+  ctx.restore();
+  // 800 Bullets for the Indian Army
+  const n = Math.round(800 * eIO3(seg(k, 4, 7.5)));
+  if (k >= 4) {
+    for (let i = 0; i < n; i++) { const cx = 124 + (i % 40) * 22, cy = 640 + Math.floor(i / 40) * 19; ctx.fillStyle = i === n - 1 ? RED : INK; ctx.fillRect(cx, cy, 4, 12); }
+    text(String(n).padStart(3, '0'), 120, 600, F(800, 96), INK);
+    rise('BULLETS FOR THE INDIAN ARMY', 340, 594, M(600, 24), RED, seg(k, 4, 4.4), 24, { ls: '3px' });
+  }
+  odometer(yearAt(B), 120, 90, 230, INK);
+  caption(B, 41, 1080, 160, '1955 · ENFIELD INDIA', 'An army order becomes a factory in Madras.', DAY, { maxW: 760, size: 50 });
+}]);
+// 8 · 1967–1970 · England closes, Madras keeps going ------------------------------
+S.push([48, (B, t) => {
+  const k = B - 48;
+  bg(PAPER); ctx.fillStyle = INK; ctx.fillRect(0, 0, W / 2, H);
+  // Redditch: windows go dark, one column per beat
+  for (let c = 0; c < 6; c++) for (let r = 0; r < 5; r++) { const off = k >= c + .02; ctx.fillStyle = off ? '#2A2824' : PAPER; ctx.fillRect(120 + c * 120, 300 + r * 104, 84, 70); if (!off) { ctx.fillStyle = INK; ctx.fillRect(120 + c * 120 + 40, 300 + r * 104, 4, 70); } }
+  text('REDDITCH', 120, 250, F(800, 64), PAPER);
+  rise(k >= 5.9 ? 'CLOSED' : 'WORKING', 124, 880, M(700, 30), k >= 5.9 ? RED : PAPER, 1, 30, { ls: '6px' });
+  // Madras: the line keeps moving
+  const gy = 820; groundDashes(gy, W / 2, W, 160, t, INK);
+  for (let i = -1; i < 4; i++) { const x = W / 2 + 120 + ((i * 360 + t * 160) % 1440 + 1440) % 1440 - 180; if (x < W / 2 - 200 || x > W + 300) continue; ctx.save(); ctx.beginPath(); ctx.rect(W / 2, 0, W / 2, H); ctx.clip(); drawBike(ctx, 'classic', x, gy, .62, 1, -t * 4, DAY); ctx.restore(); }
+  text('MADRAS', W / 2 + 120, 250, F(800, 64), INK);
+  rise('RUNNING', W / 2 + 124, 880, M(700, 30), RED, 1, 30, { ls: '6px' });
+  // the odometer straddles the seam, inverted on each side
+  const v = yearAt(B), ox = W / 2 - 132, oy = 40;
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip(); odometer(v, ox, oy, 150, PAPER); ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(W / 2, 0, W / 2, H); ctx.clip(); odometer(v, ox, oy, 150, INK); ctx.restore();
+  rise('1967–1970 · THE ENGLISH FACTORIES CLOSE', 120, 990, M(600, 24), RED, seg(k, .5, 1), 24, { ls: '3px' });
+  rise('India keeps the Bullet alive.', W / 2 + 120, 1000, FI(400, 56), INK, seg(k, 2, 2.6), 56);
+}]);
+// 9 · 1994 · same Bullet, new owners -------------------------------------------
+S.push([54, (B, t) => {
+  bg(PAPER);
+  const k = B - 54, v = yearAt(B), gy = 930, ghosts = Math.floor((v - 1970) / 3);
+  for (let i = ghosts; i >= 1; i--) { ctx.save(); ctx.globalAlpha = .12 + .02 * (8 - i); drawBike(ctx, 'classic', 1180 - i * 70, gy, 1.2, 1, 0, DAY, { wMul: .6 }); ctx.restore(); }
+  drawBike(ctx, 'classic', 1180, gy, 1.2, 1, -t * 2, DAY);
+  stroke(ctx, L([0, gy], [W, gy]), 3, INK);
+  const w = odometer(v, 120, 70, 300, INK);
+  rise('SAME BULLET, YEAR AFTER YEAR', 124, 400, M(600, 26), INK, seg(k, .3, .7), 26, { ls: '4px' });
+  caption(B, 58, 120, 520, '1994 · EICHER GROUP', 'It becomes Royal Enfield Motors.', DAY, { maxW: 700 });
+}]);
+// 10 · 2008 · unit construction engine -----------------------------------------
+S.push([60, (B, t) => {
+  bg(PAPER);
+  const k = B - 60, cx = 1220, cy = 560, th = t * TAU * 2;
+  ctx.save(); camera(cx - 200, cy - 40, lerp(1.4, 1.2, eOut3(seg(k, 0, 2))), -.03); ctx.translate(cx, cy);
+  const cr = 70, rod = 230, py = -cr * Math.cos(th) - Math.sqrt(rod * rod - Math.pow(cr * Math.sin(th), 2));
+  // cylinder fins
+  for (let i = 0; i < 9; i++) { stroke(ctx, L([-150, -190 - i * 28], [-90, -190 - i * 28]), 5, INK); stroke(ctx, L([90, -190 - i * 28], [150, -190 - i * 28]), 5, INK); }
+  fill(ctx, rrect(-90, -450, 180, 300, 4), PAPER); stroke(ctx, L([-90, -450], [-90, -150]), 5, INK); stroke(ctx, L([90, -450], [90, -150]), 5, INK); stroke(ctx, L([-110, -450], [110, -450]), 8, INK);
+  fill(ctx, rrect(-82, py - 40, 164, 90, 6), PAPER); stroke(ctx, rrect(-82, py - 40, 164, 90, 6), 4, INK, 1, true);
+  stroke(ctx, L([0, py], [cr * Math.sin(th), -cr * Math.cos(th)]), 10, INK);
+  stroke(ctx, arc(0, 0, cr + 30, 0, TAU, 40), 4, INK);
+  stroke(ctx, L([0, 0], [cr * Math.sin(th), -cr * Math.cos(th)]), 14, INK);
+  // gearbox gears in the same case
+  for (const [gx, gyy, r, dir] of [[270, 40, 70, 1], [390, -30, 50, -1.4]]) { const g = []; for (let i = 0; i <= 96; i++) { const a = TAU * i / 96 + th * .3 * dir; g.push([gx + (r + (Math.floor(i / 4) % 2 ? 9 : 0)) * Math.cos(a), gyy + (r + (Math.floor(i / 4) % 2 ? 9 : 0)) * Math.sin(a)]); } stroke(ctx, g, 3, INK); }
+  // one casing — the red line wraps engine and gearbox together
+  const caseP = cat(bez([-200, -140], [-260, 40], [-180, 200], [60, 210]), bez([60, 210], [300, 220], [520, 160], [500, 20]), bez([500, 20], [480, -120], [300, -150], [-200, -140]));
+  stroke(ctx, caseP, 7, RED, eIO3(seg(k, .3, 1.6)));
+  ctx.restore();
+  odometer(yearAt(B), 120, 90, 230, INK);
+  caption(B, 60.3, 120, 860, '2008 · UNIT CONSTRUCTION ENGINE', 'Engine and gearbox share one case.', DAY, { maxW: 700 });
+}]);
+// 11 · 2013 · Continental GT -----------------------------------------------------
+S.push([62, (B, t) => {
+  bg(PAPER);
+  const k = B - 62, gy = 900;
+  ctx.save(); camera(960 - k * 30, 540, 1.04);
+  for (let i = 0; i < 9; i++) { const y = gy - 80 - i * 50, l = 200 + (i * 211) % 500, x = ((-t * 2400 + i * 397) % 2600 + 2600) % 2600 - 300; stroke(ctx, L([x, y], [x + l, y]), i === 4 ? 6 : 2.5, i === 4 ? RED : INK); }
+  groundDashes(gy, -400, 2400, 1600, t, INK);
+  drawBike(ctx, 'cafe', 1150, gy, 1.5, eOut3(seg(k, 0, .8)), -t * 22, DAY, { rot: -.02 });
+  ctx.restore();
+  odometer(yearAt(B), 120, 90, 230, INK);
+  caption(B, 62.3, 120, 420, '2013 · CONTINENTAL GT', 'A café racer, back from the sixties.', DAY, { maxW: 800 });
+}]);
+// 12 · 2016 · Himalayan --------------------------------------------------------
+const RIDGE = (() => { const r = mulberry32(2016), raw = []; let y = 820; for (let x = -100; x <= 2100; x += 40) { y = clamp(y + (r() - .5) * 90 - (x > 300 && x < 1500 ? 14 : -16), 420, 900); raw.push([x, y]); }
+  const sm = raw.map((p, i) => { let a = 0, n = 0; for (let j = -3; j <= 3; j++) { const q = raw[i + j]; if (q) { a += q[1]; n++; } } return [p[0], a / n]; });
+  const jag = mulberry32(8848); return sm.map(([x, y], i) => [x, y + (i % 2 ? -1 : 1) * jag() * 14]); })();
+S.push([65, (B, t) => {
+  bg(PAPER);
+  const k = B - 65;
+  ctx.save(); camera(960 + k * 40, 540, 1);
+  const pr = eIO3(seg(k, 0, 1.2));
+  // snow hatching under the ridge
+  ctx.save(); ctx.beginPath(); ctx.moveTo(RIDGE[0][0], RIDGE[0][1]); RIDGE.forEach(p => ctx.lineTo(p[0], p[1])); ctx.lineTo(2100, H + 200); ctx.lineTo(-100, H + 200); ctx.closePath(); ctx.clip();
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.globalAlpha = .25; ctx.beginPath(); for (let x = -400; x < 2400; x += 18) { ctx.moveTo(x, H + 200); ctx.lineTo(x + 300, 300); } ctx.stroke(); ctx.restore();
+  stroke(ctx, RIDGE, 6, RED, pr);
+  const [bx, by, ba] = pointAt(RIDGE, lerp(.25, .62, eIO3(seg(k, .3, 3))));
+  drawBike(ctx, 'adv', bx, by + 4, 1.05, eOut3(seg(k, .2, 1)), -t * 10, DAY, { rot: clamp(ba, -.22, .22) });
+  ctx.restore();
+  odometer(yearAt(B), 120, 90, 230, INK);
+  caption(B, 65.4, 1100, 160, '2016 · HIMALAYAN', 'Built for the mountains.', DAY, { maxW: 700 });
+}]);
+// 13 · 2018 · twins -------------------------------------------------------------
+S.push([68, (B, t) => {
+  bg(PAPER);
+  const k = B - 68;
+  if (k < 4) {
+    const split = eOutBack(seg(k, 1, 1.5)), cx = 1060, cy = 560, r = lerp(240, 175, split), d = 210 * split;
+    for (const side of [-1, 1]) {
+      const fire = side < 0 ? (k % 1) < .5 : (k % 1) >= .5, pulse = 1 - .08 * Math.exp(-((k * 2) % 1) * 5);
+      const x = cx + side * d, rr = r * (split > 0 && fire ? pulse : 1);
+      if (split <= 0 && side > 0) continue;
+      fill(ctx, arc(x, cy, rr, 0, TAU, 80), split > 0 && fire ? RED : PAPER);
+      stroke(ctx, arc(x, cy, rr, 0, TAU, 80), 6, INK, eOut3(seg(k, 0, .5)));
+      stroke(ctx, arc(x, cy, rr + 40, 0, TAU, 80), 2, INK, eOut3(seg(k, .2, .8)));
+    }
+    rise('ONE CYLINDER', 1060, 900, M(600, 28), INK, seg(k, .1, .4) * (k < 1 ? 1 : 0), 28, { align: 'center', ls: '5px' });
+    if (k >= 1) rise('TWO · 648 CC PARALLEL TWIN', 1060, 900, M(600, 28), RED, seg(k, 1.1, 1.5), 28, { align: 'center', ls: '5px' });
+  } else {
+    const gy = 900;
+    groundDashes(gy, -200, 2200, 500, t, INK);
+    drawBike(ctx, 'roadster', 620, gy, 1.05, eOut3(seg(k, 4, 5.2)), -t * 11, DAY, { twin: true });
+    drawBike(ctx, 'cafe', 1440, gy, 1.05, eOut3(seg(k, 4.4, 5.6)), -t * 11, DAY, { twin: true });
+    rise('INTERCEPTOR 650', 400, 980, M(700, 26), INK, seg(k, 5, 5.4), 26, { ls: '4px' });
+    rise('CONTINENTAL GT 650', 1200, 980, M(700, 26), INK, seg(k, 5.2, 5.6), 26, { ls: '4px' });
+  }
+  odometer(yearAt(B), 120, 90, 230, INK);
+  caption(B, 68.5, 120, 450, '2018 · THE 650 TWINS', k < 4 ? 'The single splits in two.' : 'Two cylinders, two bikes.', DAY, { maxW: 560 });
+}]);
+// 14 · 2026 · Flying Flea, electric -------------------------------------------
+S.push([76, (B, t) => {
+  bg(PAPER);
+  const k = B - 76, gy = 860;
+  stroke(ctx, L([0, gy], [W, gy]), 2, INK);
+  ctx.save(); ctx.globalAlpha = .4; drawBike(ctx, 'flea42', 520, gy, 1.15, 1, 0, DAY, { dash: [6, 10], wMul: .7 }); ctx.restore();
+  rise('1942', 520, gy + 60, M(600, 26), INK, seg(k, .3, .7), 26, { align: 'center', ls: '4px' });
+  drawBike(ctx, 'fleaEV', 1340, gy, 1.25, eIO3(seg(k, 0, 3.2)), -t * 3 * seg(k, 3, 5), DAY, { allRed: true, span: .5 });
+  rise('2026', 1340, gy + 60, M(600, 26), RED, seg(k, 2.6, 3), 26, { align: 'center', ls: '4px' });
+  // charge bar — the new heartbeat is silent
+  const ch = eIO3(seg(k, 1, 5.5)); ctx.fillStyle = INK; ctx.fillRect(1100, 960, 480, 3); ctx.fillStyle = RED; ctx.fillRect(1100, 954, 480 * ch, 15);
+  text(`${Math.round(ch * 100)}%`, 1600, 972, M(600, 24), INK);
+  odometer(yearAt(B), 120, 90, 230, INK);
+  caption(B, 76.6, 120, 420, '2026 · FLYING FLEA C6', 'The paratrooper bike returns. Electric.', DAY, { maxW: 640 });
+}]);
+// 15 · finale ------------------------------------------------------------------
+const ERAS = [['1851', 'NEEDLES'], ['1893', 'RIFLES'], ['1901', 'FIRST BIKE'], ['1932', 'BULLET'], ['1942', 'FLEA'], ['1955', 'MADRAS'], ['1994', 'EICHER'], ['2008', 'UCE'], ['2016', 'HIMALAYAN'], ['2018', 'TWINS'], ['2026', 'ELECTRIC']];
+S.push([82, (B, t) => {
+  bg(INK);
+  const k = B - 82, ty = 620;
+  // the thread snaps taut across the frame, then keeps running off to the right
+  const amp = 120 * Math.exp(-k * 5) * Math.cos(k * 18), p = [];
+  for (let x = -20; x <= W + 20; x += 10) p.push([x, ty + amp * Math.sin(Math.PI * x / W)]);
+  stroke(ctx, p, 6, RED);
+  ERAS.forEach(([y, s], i) => {
+    const x = 140 + i * 162, b = .15 + i * .16, e = eOutBack(seg(k, b, b + .3)); if (e <= 0) return;
+    ctx.fillStyle = i === ERAS.length - 1 ? RED : PAPER; ctx.beginPath(); ctx.arc(x, ty, 11 * e, 0, TAU); ctx.fill();
+    rise(y, x, ty - 36, M(700, 32), PAPER, seg(k, b, b + .3), 32, { align: 'center' });
+    rise(s, x, ty + 62, M(600, 19), PAPER, seg(k, b + .1, b + .4), 19, { align: 'center', ls: '1px' });
+  });
+  { const e = eOutBack(seg(k, 0, .3)); ctx.save(); ctx.translate(112, 330); ctx.scale(lerp(1.3, 1, e), lerp(1.3, 1, e)); text('1851–2026', 0, 0, F(800, 220), PAPER, { ls: '-4px' }); ctx.restore(); }
+  rise('175 years. 125 of them on two wheels.', 120, 450, FI(400, 66), PAPER, seg(k, 2, 2.5), 66);
+  rise('ROYAL ENFIELD', 112, 880, F(900, 150), PAPER, seg(k, 4.6, 5.1), 150, { ls: '2px' });
+  rise('THE OLDEST MOTORCYCLE BRAND STILL IN PRODUCTION', 120, 960, M(600, 26), RED, seg(k, 5.2, 5.7), 26, { ls: '4px' });
+}]);
+
+// ---------- seek ----------
+let READY = false;
+window.seek = function (t) {
+  const B = beatAt(t);
+  let i = 0; while (i + 1 < S.length && S[i + 1][0] <= B) i++;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
+  const [sx, sy] = shake(B);
+  ctx.save(); ctx.translate(sx, sy);
+  S[i][1](B, t);
+  ctx.restore();
+  if (GRAIN) grain(Math.floor(t * 60), .5);
+};
+window.ready = (async () => {
+  await Promise.all([F(800, 100), F(900, 100), FI(400, 50), M(600, 20), M(500, 20), M(700, 20)].map(f => document.fonts.load(f)));
+  buildGrain(); READY = true; window.seek(0); return true;
+})();
+// preview only: ?play runs the film against the mix with requestAnimationFrame
+if (location.search.includes('play')) {
+  document.body.classList.add('play');
+  const a = new Audio('../audio/mix.wav');
+  window.ready.then(() => { document.body.addEventListener('click', () => { a.currentTime = 0; a.play(); }); const loop = () => { window.seek(a.currentTime); requestAnimationFrame(loop); }; loop(); });
+}
+</script>
+</body>
+</html>

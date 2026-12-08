@@ -1,0 +1,422 @@
+/* Live-tab update prototype.
+   Auto-plays a sequence of balls. Every ball changes everything a real CMS push changes
+   (score, overs, CRR/RRR, chase line, partnership, win %, batter, bowler, over summary, commentary).
+   Only the score header animates — the rest swaps instantly, exactly like today. */
+(() => {
+  if (/[?&](bare|static)\b/.test(location.search)) return;   // keeps the Figma pixel-diff view static
+
+  const $ = id => document.getElementById(id);
+  const BALL_MS = 4500;
+
+  const VARIANTS = [
+    { id: 'current',     name: 'Current',                  note: 'Instant swap, as today' },
+    { id: 'roll',        name: 'Score roll',               note: 'Only the score rolls; overs swap' },
+    { id: 'sheen',       name: 'Header sheen',             note: 'A light band sweeps the header' },
+    { id: 'sheen-roll',  name: 'Sheen + roll',             note: 'Brand sweep, score rolls as it passes' },
+    { id: 'sheen-color', name: 'Sheen + roll · ball colour', note: 'Batter 50/100 turns the sweep gold' },
+    { id: 'sheen-glint', name: 'Sheen + roll · colour + glint', note: 'Batter 50/100 adds a gold glint' },
+    { id: 'ns-push',   name: 'North Star · Push',  note: 'Ball result pushes in, then out' },
+    { id: 'ns-ticker', name: 'North Star · Ticker', note: 'Ball result rises through a window' },
+    { id: 'ns-label',  name: 'North Star · Label', note: 'Ball result with its word' },
+  ];
+
+  // 18 balls covering every outcome type; KL Rahul reaches 50 with a six on ball 16. Then the match resets.
+  const SEQ = ['1', '4', '0', '6', 'Wd', '2', '4', '1', '6', '1', 'W', '1', '4', '0', '1', '6', '0', '1'];
+
+  const CHIP = {
+    '0': { t: '0', c: 'neutral', w: 'DOT BALL' },
+    '1': { t: '1', c: 'neutral', w: '1 RUN' },
+    '2': { t: '2', c: 'neutral', w: '2 RUNS' },
+    '3': { t: '3', c: 'neutral', w: '3 RUNS' },
+    '4': { t: '4', c: 'four', w: 'FOUR' },
+    '6': { t: '6', c: 'six', w: 'SIX' },
+    'W': { t: 'W', c: 'wkt', w: 'WICKET' },
+    'Wd': { t: 'Wd', c: 'extra', w: 'WIDE' },
+  };
+
+  /* ───────── match state ───────── */
+  let S;
+  function initState() {
+    S = {
+      runs: 28, wkts: 1, balls: 23, target: 189, left: 95,
+      bat: [{ name: 'KL Rahul', r: 17, b: 14, f: 1, s: 1 }, { name: 'Virat Kohli', r: 11, b: 8, f: 2, s: 0 }],
+      striker: 0,
+      bowlers: { 'Dale Steyn': { b: 11, m: 1, r: 8, w: 1 }, 'Kagiso Rabada': { b: 12, m: 0, r: 14, w: 0 } },
+      bowler: 'Dale Steyn', nextBowler: 'Kagiso Rabada',
+      pship: { r: 28, b: 22 }, rsa: 60,
+      over: { n: 4, tokens: ['1', '4', '2', '0', '6', 'Wd'], runs: 14, legal: 5 },
+      group: $('feed'), groupSep: document.querySelector('#stream .over-separator'),
+      incoming: ['Shreyas Iyer', 'Hardik Pandya', 'Rishabh Pant'],
+      seq: 0,
+    };
+  }
+
+  const fmt = (x, d = 2) => String(Number(x.toFixed(d)));
+  const oversOf = b => b % 6 ? `${Math.floor(b / 6)}.${b % 6}` : `${b / 6}`;
+  const sr = p => p.b ? fmt(p.r / p.b * 100, 1) : '0';
+
+  const LINES = {
+    '0': (b, s) => `${b} to ${s}, no run, full and straight, defended back down the pitch.`,
+    '1': (b, s) => `${b} to ${s}, 1 run, worked off the pads to deep square leg.`,
+    '2': (b, s) => `${b} to ${s}, 2 runs, driven into the gap at extra cover and they come back for the second.`,
+    '4': (b, s) => `${b} to ${s}, FOUR, short and wide, slashed over point and it races away to the fence.`,
+    '6': (b, s) => `${b} to ${s}, SIX, length ball and ${s} launches it high over long-on!`,
+    'W': (b, s) => `${b} to ${s}, out! Edged and taken at second slip. ${s} has to walk back.`,
+    'Wd': (b, s) => `${b} to ${s}, wide, drifting down the leg side.`,
+  };
+
+  /* ───────── DOM helpers ───────── */
+  let snapQueued = false;
+  const queueSnap = () => {
+    if (snapQueued) return; snapQueued = true;
+    requestAnimationFrame(() => { snapQueued = false; if (window.snapHugText) snapHugText(); });
+  };
+  const clearSnap = el => { el.style.width = ''; el.style.flex = ''; delete el.dataset.snapped; };
+  function setText(el, t) {
+    if (!el || el.textContent === t) return;
+    clearSnap(el); el.textContent = t; queueSnap();
+  }
+  const html = str => { const t = document.createElement('template'); t.innerHTML = str.trim(); return t.content.firstElementChild; };
+  function fillIcons(root) {
+    root.querySelectorAll('svg[data-icon]').forEach(el => {
+      const i = window.ICONS && ICONS[el.dataset.icon]; if (!i) return;
+      el.setAttribute('viewBox', i.vb); el.innerHTML = i.body;
+    });
+  }
+
+  /* Odometer roll. align 'right' for counts (98→102), 'left' for overs (3.6→4, 4→4.1). */
+  function roll(el, to, { dur = 380, stagger = 45, align = 'right' } = {}) {
+    const from = el.textContent;
+    if (from === to) return;
+    clearSnap(el);
+    const n = Math.max(from.length, to.length);
+    const pad = (x) => align === 'right' ? x.padStart(n, ' ') : x.padEnd(n, ' ');
+    const a = pad(from), b = pad(to);
+    const lh = parseFloat(getComputedStyle(el).lineHeight);
+    el.textContent = '';
+    const cols = [];
+    for (let i = 0; i < n; i++) {
+      if (a[i] === b[i]) { if (a[i] !== ' ') el.append(a[i]); continue; }
+      const slot = document.createElement('span'); slot.className = 'roll-slot'; slot.style.height = lh + 'px';
+      const col = document.createElement('span'); col.className = 'roll-col';
+      const o = document.createElement('span'); o.textContent = a[i] === ' ' ? '​' : a[i];
+      const nw = document.createElement('span'); nw.textContent = b[i] === ' ' ? '​' : b[i];
+      col.append(o, nw); slot.append(col); el.append(slot); cols.push(col);
+    }
+    // rightmost digit moves first, like a counter
+    let last = 0;
+    cols.slice().reverse().forEach((col, k) => {
+      const delay = k * stagger; last = Math.max(last, delay);
+      col.animate([{ transform: 'translateY(0)' }, { transform: `translateY(-${lh}px)` }],
+        { duration: dur, delay, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+    });
+    clearTimeout(el._rollT);
+    el._rollT = setTimeout(() => { el.textContent = to; queueSnap(); }, dur + last + 30);
+  }
+
+  /* ───────── header (the only animated area) ───────── */
+  function headerValues() {
+    return {
+      r: String(S.runs), w: String(S.wkts), ov: oversOf(S.balls),
+      need: `India need ${S.target - S.runs} runs in ${S.left} balls `,
+      crr: fmt(S.runs / (S.balls / 6)), rrr: fmt((S.target - S.runs) / (S.left / 6)),
+    };
+  }
+  function headerSecondary(v) { setText($('need'), v.need); setText($('crr'), v.crr); setText($('rrr'), v.rrr); }
+  function headerInstant(v) {
+    for (const [id, t] of [['score-r', v.r], ['score-w', v.w], ['overs-n', v.ov]]) { const el = $(id); clearTimeout(el._rollT); setText(el, t); }
+    headerSecondary(v);
+  }
+  function headerRoll(v, opt) {
+    roll($('score-r'), v.r, opt); roll($('score-w'), v.w, opt); roll($('overs-n'), v.ov, { ...opt, align: 'left' });
+    headerSecondary(v);
+  }
+  // only the team score rolls; overs and the rest swap at the same moment
+  function scoreRoll(v, opt) {
+    roll($('score-r'), v.r, opt); roll($('score-w'), v.w, opt);
+    const ov = $('overs-n'); clearTimeout(ov._rollT); setText(ov, v.ov);
+    headerSecondary(v);
+  }
+
+  // tone = brand | neutral | four | six | wkt | gold   ·   onCross runs when the band's centre crosses the score
+  function sheen(tone, onCross, { dur = 900, width = 50 } = {}) {
+    const hdr = $('score-header');
+    hdr.querySelectorAll('.sheen-wrap').forEach(w => w.remove());
+    const wrap = document.createElement('div'); wrap.className = 'sheen-wrap';
+    const band = document.createElement('div'); band.className = 'sheen-band t-' + tone;
+    band.style.width = width + '%';
+    wrap.append(band); hdr.append(wrap);
+    // band travels from fully off-left to fully off-right; find when its centre reaches the score (~x 60)
+    const W = hdr.offsetWidth * width / 100, travel = hdr.offsetWidth + W;
+    const cross = Math.max(0, Math.min(1, (W / 2 + 60) / travel));
+    band.animate([{ transform: 'translateX(-100%)' }, { transform: `translateX(${hdr.offsetWidth / W * 100}%)` }], { duration: dur, easing: 'linear' })
+      .onfinish = () => wrap.remove();
+    setTimeout(onCross, dur * cross);
+  }
+  const BALL_SWEEP = { dur: 1000, width: 60 };   // ball-colour sweeps: a touch wider and slower than the brand one
+
+  // milestone glint: a gold highlight travels through the score digits once
+  function glint() {
+    const sc = $('score');
+    sc.querySelectorAll('.glint').forEach(g => g.remove());
+    const g = document.createElement('span'); g.className = 'glint'; g.textContent = sc.textContent;
+    sc.append(g);
+    g.animate([{ backgroundPosition: '100% 0' }, { backgroundPosition: '0% 0' }], { duration: 1100, easing: 'cubic-bezier(.45,0,.25,1)' })
+      .onfinish = () => g.remove();
+  }
+  // fifty / hundred (batter or team) outranks whatever the ball was
+  const toneOf = (o, milestone) => milestone ? 'gold' : ({ '4': 'four', '6': 'six', 'W': 'wkt' }[o] || 'neutral');
+
+  function ballFlash(kind, outcome) {
+    const box = $('ball-flash'); box.textContent = '';
+    const c = CHIP[outcome];
+    const chip = html(`<span class="bf-chip ${c.c}${c.t.length > 1 ? ' two' : ''}">${c.t}</span>`);
+    const IN = { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'both' };
+    const OUT = { duration: 220, delay: 1900, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' };
+    let parts = [];
+
+    if (kind === 'ns-ticker') {
+      const clip = html('<span class="bf-clip"></span>'); clip.append(chip); box.append(clip);
+      parts.push(chip.animate([{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }], IN));
+      parts.push(chip.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }], { ...OUT, duration: 260 }));
+    } else {
+      box.append(chip);
+      parts.push(chip.animate([{ opacity: 0, transform: 'translateX(12px)' }, { opacity: 1, transform: 'translateX(0)' }], IN));
+      if (kind === 'ns-label') {
+        const label = html(`<span class="bf-label ${c.c}">${c.w}</span>`); box.append(label);
+        parts.push(label.animate([{ clipPath: 'inset(0 100% 0 0)', transform: 'translateX(6px)' }, { clipPath: 'inset(0 0 0 0)', transform: 'translateX(0)' }],
+          { ...IN, duration: 320, delay: 70 }));
+        parts.push(label.animate([{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(-8px)' }], { ...OUT, delay: 1880 }));
+      }
+      parts.push(chip.animate([{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(-8px)' }], OUT));
+    }
+    Promise.all(parts.map(p => p.finished)).then(() => { if (box.contains(chip)) box.textContent = ''; }).catch(() => {});
+  }
+
+  const VARIANT_FX = {
+    'current': v => headerInstant(v),
+    'roll': v => scoreRoll(v, { dur: 380, stagger: 45 }),
+    'sheen': v => sheen('brand', () => headerInstant(v)),
+    'sheen-roll': v => sheen('brand', () => scoreRoll(v, { dur: 380, stagger: 45 })),
+    'sheen-color': (v, o, m) => sheen(toneOf(o, m), () => scoreRoll(v, { dur: 380, stagger: 45 }), BALL_SWEEP),
+    'sheen-glint': (v, o, m) => {
+      sheen(toneOf(o, false), () => scoreRoll(v, { dur: 380, stagger: 45 }), BALL_SWEEP);
+      if (m) setTimeout(glint, 820);   // after the roll settles, so the glint lands on the new score
+    },
+    'ns-push': (v, o) => { ballFlash('ns-push', o); headerRoll(v, { dur: 200, stagger: 20 }); },
+    'ns-ticker': (v, o) => { ballFlash('ns-ticker', o); headerRoll(v, { dur: 200, stagger: 20 }); },
+    'ns-label': (v, o) => { ballFlash('ns-label', o); headerRoll(v, { dur: 200, stagger: 20 }); },
+  };
+
+  /* ───────── the rest of the screen: instant, like today ───────── */
+  function renderBat(i, full) {
+    const row = $('bat-' + i), p = S.bat[i];
+    row.querySelector('.player-name').textContent = p.name + (S.striker === i ? ' *' : '');
+    if (!full) return;
+    const v = row.querySelectorAll('.v');
+    [p.r, p.b, p.f, p.s, sr(p)].forEach((x, k) => setText(v[k], String(x)));
+  }
+  function renderBowler() {
+    const row = $('bowl'), bw = S.bowlers[S.bowler];
+    row.querySelector('.player-name').textContent = S.bowler;
+    const v = row.querySelectorAll('.v');
+    [oversOf(bw.b), bw.m, bw.r, bw.w, bw.b ? fmt(bw.r / (bw.b / 6)) : '0'].forEach((x, k) => setText(v[k], String(x)));
+  }
+  function renderKeyStats() {
+    setText($('pship'), `${S.pship.r}(${S.pship.b})`);
+    setText($('win-a'), `${S.rsa}%`); setText($('win-b'), `${100 - S.rsa}%`);
+    const a = Math.round(58 * S.rsa / 100);
+    $('bar-a').style.width = a + 'px'; $('bar-b').style.width = (58 - a) + 'px';
+  }
+
+  function ballRowHTML(no, text, outcome) {
+    const ev = { '4': ['ev-4', '4'], '6': ['ev-6', '6'], 'W': ['ev-w', 'W'] }[outcome];
+    return `<div class="ball">
+      <div class="ball-meta"><div class="num t14m c-pri">${no}</div>${ev ? `<div class="ball-events"><div class="ball-event ${ev[0]} t10b">${ev[1]}</div></div>` : ''}</div>
+      <div class="ball-info t14">${text}</div></div>`;
+  }
+  function tokenHTML(t) { return t === '4' ? '<span class="r4">4</span>' : t === '6' ? '<span class="r6">6</span>' : t === 'W' ? '<span class="rW">W</span>' : t; }
+  function sepHTML(o) {
+    return `<div class="over-separator">
+      <div class="over-score-row">
+        <div class="over-score"><span class="t12m c-pri">Over ${o.n}</span><div class="vsep"></div><span class="t12m c-pri">${o.score}</span></div>
+        <div class="over-timeline"><span class="balls t12m">${o.tokens.map(tokenHTML).join(' ')}</span><span class="t12 c-ter">(${o.runs} runs)</span></div>
+      </div>
+      <div class="dash dash-3"></div>
+      <div class="over-players">
+        <div class="col bat">${o.bats.map(b => `<div class="op-row t12"><span class="n">${b[0]}</span><span>${b[1]}</span></div>`).join('')}</div>
+        <div class="vsep"></div>
+        <div class="col bowl"><div class="op-row t12"><span class="n">${o.bowler[0]}</span><span>${o.bowler[1]}</span></div></div>
+      </div>
+      <div class="dash dash-3"></div>
+      <div class="over-footer t12">
+        <a><span>Over summary</span><svg class="ico" width="10" height="10" data-icon="chevron-down"></svg></a>
+        <a><span>View all overs</span><svg class="ico" width="10" height="10" data-icon="chevron-right"></svg></a>
+      </div></div>`;
+  }
+
+  // Reader at the top: new blocks ease open and fade in. Reader scrolled away: insert instantly and keep their place.
+  let readerAtTop = true;
+  function insertKeepingScroll(fn) {
+    const sc = $('scroller'), st = sc.scrollTop, h0 = sc.scrollHeight;
+    readerAtTop = st <= 0;
+    fn();
+    if (!readerAtTop) sc.scrollTop = st + (sc.scrollHeight - h0);
+  }
+  // el: freshly inserted block. trailingGap: flex gap that appears after it (closed via negative margin while it grows).
+  function easeIn(el, trailingGap = 0) {
+    if (!readerAtTop) return Promise.resolve();
+    const h = el.getBoundingClientRect().height, cs = getComputedStyle(el);
+    el.style.overflow = 'hidden';
+    const grow = el.animate(
+      [{ height: '0px', paddingTop: '0px', paddingBottom: '0px', marginBottom: -trailingGap + 'px' },
+       { height: h + 'px', paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, marginBottom: '0px' }],
+      { duration: 460, easing: 'cubic-bezier(.25,.8,.25,1)' });
+    const kids = [...el.children];
+    kids.forEach(k => k.animate(
+      [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 360, delay: 140, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
+    return grow.finished.then(() => { el.style.overflow = ''; }).catch(() => {});
+  }
+  // wrap row (+ dash) so both open together, then unwrap so the DOM matches the static build
+  function enterRow(group, nodes) {
+    const isFirst = !group.children.length;
+    const wrap = html('<div class="entering"></div>');
+    nodes.forEach(n => wrap.append(n));
+    group.prepend(wrap);
+    easeIn(wrap, isFirst ? 0 : 12).then(() => wrap.replaceWith(...wrap.childNodes));
+  }
+
+  /* ───────── one ball ───────── */
+  function bowl(outcome) {
+    const legal = outcome !== 'Wd';
+    const runs = outcome === 'W' ? 0 : outcome === 'Wd' ? 1 : +outcome;
+    const si = S.striker, striker = S.bat[si], bw = S.bowlers[S.bowler];
+    const no = `${Math.floor(S.balls / 6)}.${S.balls % 6 + 1}`;
+    let line = LINES[outcome](S.bowler.split(' ').pop(), striker.name.split(' ').pop());
+    const bat0 = striker.r;
+
+    S.runs += runs; bw.r += runs; S.pship.r += runs; S.over.runs += runs; S.over.tokens.push(outcome);
+    if (legal) { S.balls++; S.left--; bw.b++; striker.b++; S.pship.b++; S.over.legal++; }
+    if (legal && outcome !== 'W') { striker.r += runs; if (runs === 4) striker.f++; if (runs === 6) striker.s++; }
+    let replaced = false;
+    if (outcome === 'W') {
+      S.wkts++; bw.w++;
+      S.bat[si] = { name: S.incoming.shift() || 'New batter', r: 0, b: 0, f: 0, s: 0 };
+      S.pship = { r: 0, b: 0 }; replaced = true;
+    }
+    if (legal && runs % 2 === 1) S.striker = 1 - S.striker;
+    S.rsa = Math.min(95, Math.max(5, S.rsa + ({ '4': -2, '6': -3, 'W': 6, '0': 1, 'Wd': -1 }[outcome] || 0)));
+    const overDone = legal && S.over.legal === 6;
+    // milestones are batter-only: 50, 100, 150, 200
+    const msHit = outcome !== 'W' ? [50, 100, 150, 200].find(m => bat0 < m && striker.r >= m) : undefined;
+    const batMs = !!msHit;
+    if (batMs) line += ` That's ${msHit === 50 ? 'a fifty' : msHit === 100 ? 'a hundred' : msHit} for ${striker.name}!`;
+
+    // 1) header — the one animated area
+    VARIANT_FX[current.id](headerValues(), outcome, batMs);
+
+    // 2) everything else — instant
+    renderKeyStats();
+    renderBat(si, true); renderBat(1 - si, false);
+    if (replaced) renderBat(si, true);
+    renderBowler();
+
+    insertKeepingScroll(() => {
+      let newGroup = false;
+      if (!S.group) { S.group = html('<div class="bbb"></div>'); $('stream').prepend(S.group); S.groupSep = null; newGroup = true; }
+      const row = html(ballRowHTML(no, line, outcome));
+      if (newGroup) { S.group.append(row); easeIn(S.group); }
+      else enterRow(S.group, [row, html('<div class="dash dash-2"></div>')]);
+
+      if (overDone) {
+        const o = {
+          n: S.over.n, score: `${S.runs}-${S.wkts}`, tokens: S.over.tokens, runs: S.over.runs,
+          bats: S.bat.map(p => [p.name, `${p.r} (${p.b})`]),
+          bowler: [S.bowler, `${bw.w}-${bw.r} (${oversOf(bw.b)})`],
+        };
+        const sep = html(sepHTML(o)); fillIcons(sep);
+        if (S.groupSep) S.groupSep.replaceWith(sep); else { S.group.before(sep); easeIn(sep); }
+        // new over: strike changes ends, bowlers swap
+        S.striker = 1 - S.striker;
+        [S.bowler, S.nextBowler] = [S.nextBowler, S.bowler];
+        S.over = { n: S.over.n + 1, tokens: [], runs: 0, legal: 0 };
+        S.group = null; S.groupSep = null;
+      }
+    });
+    if (overDone) { renderBat(0, false); renderBat(1, false); renderBowler(); }
+    queueSnap();
+  }
+
+  /* ───────── reset ───────── */
+  let pristine;
+  function reset() {
+    const scr = $('screen');
+    scr.innerHTML = pristine;
+    fillIcons(scr);
+    initState();
+    if (window.snapHugText) snapHugText();
+  }
+
+  /* ───────── switcher + autoplay ───────── */
+  const sw = html(`<div class="switcher" id="switcher" role="group" aria-label="Animation variants">
+    <button class="sw-btn" id="sw-prev" aria-label="Previous variant"><svg class="ico flip" width="16" height="16" data-icon="chevron-right"></svg></button>
+    <button class="sw-label" id="sw-label" aria-label="Next variant"><span class="sw-name" id="sw-name"></span><span class="sw-meta" id="sw-meta"></span></button>
+    <button class="sw-btn" id="sw-next" aria-label="Next variant"><svg class="ico" width="16" height="16" data-icon="chevron-right"></svg></button>
+    <button class="sw-btn" id="sw-play" aria-label="Pause"><span class="sw-pause"></span><svg class="ico sw-playicon" width="14" height="14" data-icon="play"></svg></button>
+    <span class="sw-progress" id="sw-progress"></span>
+  </div>`);
+  fillIcons(sw);
+  document.body.append(sw);
+
+  let idx = Math.max(0, VARIANTS.findIndex(v => v.id === location.hash.slice(1)));
+  if (!location.hash) idx = VARIANTS.findIndex(v => v.id === 'sheen-color');
+  let current = VARIANTS[idx];
+  let playing = true, timer = null, progress = null;
+
+  function showVariant() {
+    current = VARIANTS[idx];
+    $('sw-name').textContent = current.name;
+    $('sw-meta').textContent = `${idx + 1}/${VARIANTS.length} · ${current.note}`;
+    history.replaceState(null, '', '#' + current.id);
+    const box = $('ball-flash'); if (box) box.textContent = '';
+  }
+  function go(d) { idx = (idx + d + VARIANTS.length) % VARIANTS.length; showVariant(); }
+
+  function schedule(ms) {
+    clearTimeout(timer);
+    if (progress) progress.cancel();
+    progress = $('sw-progress').animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
+    if (!playing) { progress.pause(); return; }
+    timer = setTimeout(tick, ms);
+  }
+  function tick() {
+    if (S.seq >= SEQ.length) { reset(); schedule(1500); return; }
+    bowl(SEQ[S.seq++]);
+    schedule(BALL_MS);
+  }
+  function setPlaying(p) {
+    playing = p;
+    sw.classList.toggle('paused', !p);
+    $('sw-play').setAttribute('aria-label', p ? 'Pause' : 'Play');
+    if (p) { schedule(BALL_MS * (1 - (progress ? (progress.currentTime || 0) / BALL_MS : 0)) || 600); }
+    else { clearTimeout(timer); if (progress) progress.pause(); }
+  }
+
+  $('sw-prev').onclick = () => go(-1);
+  $('sw-next').onclick = () => go(1);
+  $('sw-label').onclick = () => go(1);
+  $('sw-play').onclick = () => setPlaying(!playing);
+  addEventListener('keydown', e => {
+    if (e.target.closest('input,select')) return;
+    if (e.key === 'ArrowRight') go(1);
+    else if (e.key === 'ArrowLeft') go(-1);
+    else if (e.key === ' ') { e.preventDefault(); setPlaying(!playing); }
+  });
+
+  const start = () => {
+    pristine = $('screen').innerHTML;
+    initState(); showVariant(); schedule(1500);
+  };
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(start);
+})();

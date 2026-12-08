@@ -1,0 +1,467 @@
+/* Live tab — 1:1 build of Figma rynora / node 7436:13342 ("live", 393×852).
+   Every value below is taken from the Figma layer data. Colors are Rynora tokens only. */
+
+:root {
+  /* Rynora semantic tokens — light */
+  /* Figma strokes are drawn inside and never move layout, so all hairlines below are inset box-shadows, not borders. */
+  --ryn-surface-background: #F6F7F8;
+  --ryn-surface-background-variant: #FFFFFF;
+  --ryn-surface-container: #FFFFFF;
+  --ryn-surface-subtle-variant: #F9FAFB;
+  --ryn-surface-navigation: #00B48A;
+  --ryn-content-primary: #18191B;
+  --ryn-content-secondary: #414548;
+  --ryn-content-tertiary: #6B727B;
+  --ryn-content-quaternary: #87909B;
+  --ryn-content-hyperlink: #0579BC;
+  --ryn-content-signal-red: #E90B37;
+  --ryn-content-signal-blue: #0579BC;
+  --ryn-content-signal-yellow: #A5660F;
+  --ryn-content-signal-purple: #A643D6;
+  --ryn-content-signal-green: #009170;
+  --ryn-stroke-default: #E7EAEF;
+  --ryn-stroke-emphasized: #D7DDE5;
+  --ryn-stroke-strong: #B7C3D1;
+  --ryn-base-white: #FFFFFF;
+  --ryn-base-black: #000000;
+  --ryn-base-brand: #00B48A;
+  --ryn-scrim-shadow-4: rgba(0, 0, 0, 0.04);
+  --ryn-scrim-ink-6: rgba(0, 0, 0, 0.06);
+  --ryn-scrim-black-75: rgba(0, 0, 0, 0.75);
+  --ryn-scrim-white-70: rgba(255, 255, 255, 0.7);
+  --ryn-scrim-clear: rgba(0, 0, 0, 0);
+  --ryn-scrim-positive: rgba(0, 180, 138, 0.1);
+  --ryn-content-signal-grey: #F6F7F8;
+  --ryn-surface-container-inverse: #1A1A1A;
+  --ryn-tag-content-orange: #B04E05;
+
+  /* Figma "team-colors" collection (green/g2, blue/b2) — used by the win-probability bar.
+     Not part of the Rynora semantic set; taken as-is from the design file. */
+  --team-green-g2: #088C67;
+  --team-blue-b2: #0090FF;
+}
+.dark {
+  --ryn-surface-background: #0D0D0D;
+  --ryn-surface-background-variant: #0D0D0D;
+  --ryn-surface-container: #1A1A1A;
+  --ryn-surface-subtle-variant: #1A1A1A;
+  --ryn-surface-navigation: #050505;
+  --ryn-content-primary: #ECECEC;
+  --ryn-content-secondary: #BDBDBD;
+  --ryn-content-tertiary: #9E9E9E;
+  --ryn-content-quaternary: #757575;
+  --ryn-content-hyperlink: #5797BC;
+  --ryn-content-signal-red: #F1637F;
+  --ryn-content-signal-blue: #5797BC;
+  --ryn-content-signal-yellow: #C5A567;
+  --ryn-content-signal-purple: #C15FE3;
+  --ryn-content-signal-green: #00B48A;
+  --ryn-stroke-default: #292929;
+  --ryn-stroke-emphasized: #3D3D3D;
+  --ryn-stroke-strong: #3D3D3D;
+  --ryn-scrim-shadow-4: rgba(0, 0, 0, 0);
+  --ryn-scrim-ink-6: rgba(255, 255, 255, 0.06);
+  --ryn-scrim-positive: rgba(0, 180, 138, 0.14);
+  --ryn-content-signal-grey: #2E2E2E;
+  --ryn-surface-container-inverse: #F9FAFB;
+  --ryn-tag-content-orange: #FF9438;
+  --team-green-g2: #0A966F;
+}
+
+/* ───────── screen frame ───────── */
+/* Platform font: Roboto (Android + Figma reference) by default, San Francisco on iOS (html.font-sf). */
+:root { --screen-font: 'Roboto', sans-serif; }
+html.font-sf { --screen-font: -apple-system, 'SF Pro Text', system-ui, sans-serif; }
+
+/* --sb = status-bar height. 36px = the Figma mock. On a real device the phone's own status bar replaces it
+   (set from JS to the safe-area inset), and the screen fills the display. */
+.screen { --sb: 36px; }
+
+.screen {
+  position: relative;
+  width: 393px;
+  height: 852px;
+  overflow: hidden;
+  background: var(--ryn-surface-background-variant);
+  font-family: var(--screen-font);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+  color: var(--ryn-content-primary);
+}
+.screen * { box-sizing: border-box; margin: 0; padding: 0; }
+.ico { display: block; flex: none; fill: currentColor; }
+
+/* type styles (Roboto, size/line-height) */
+.t10b { font-size: 10px; line-height: 12px; font-weight: 700; }
+.t10  { font-size: 10px; line-height: 12px; font-weight: 400; }
+.t12  { font-size: 12px; line-height: 16px; font-weight: 400; }
+.t12m { font-size: 12px; line-height: 16px; font-weight: 500; }
+.t12b { font-size: 12px; line-height: 16px; font-weight: 700; }
+.t14  { font-size: 14px; line-height: 20px; font-weight: 400; }
+.t14m { font-size: 14px; line-height: 20px; font-weight: 500; }
+.t16  { font-size: 16px; line-height: 24px; font-weight: 400; }
+.t16s { font-size: 16px; line-height: 20px; font-weight: 600; }
+.t18  { font-size: 18px; line-height: 24px; font-weight: 400; }
+.t24s { font-size: 24px; line-height: 28px; font-weight: 600; }
+
+/* Baseline match: at 2× Chrome places Roboto 14px glyphs 0.5px higher and 16px glyphs 0.5px lower than Figma.
+   Measured against the Figma export; nudged visually without touching layout. */
+:is(.t14, .t14m) { position: relative; top: 0.5px; }
+:is(.t16, .t16s) { position: relative; top: -0.5px; }
+:is(.t14, .t14m) :is(.t14, .t14m) { top: 0; }
+html.font-sf :is(.t14, .t14m, .t16, .t16s), html.font-sf .stats .v { top: 0; } /* nudges are Roboto-specific */
+
+.c-pri { color: var(--ryn-content-primary); }
+.c-sec { color: var(--ryn-content-secondary); }
+.c-ter { color: var(--ryn-content-tertiary); }
+.c-qua { color: var(--ryn-content-quaternary); }
+.c-link { color: var(--ryn-content-hyperlink); }
+.c-white { color: var(--ryn-base-white); }
+
+/* ───────── status bar (0–36) ───────── */
+.status-bar {
+  position: absolute; left: 0; top: 0; width: 393px; height: var(--sb); z-index: 30;
+  background: var(--ryn-surface-navigation);
+  color: var(--ryn-base-white);
+}
+.status-bar .time { position: absolute; left: 16px; top: 7.5px; width: 57px; text-align: center; }
+.status-bar .sys { position: absolute; left: 298.6px; top: 11.5px; }
+
+/* ───────── nav bar (36–120) ───────── */
+.nav-bar {
+  position: absolute; left: 0; top: var(--sb); width: 393px; height: 84px; z-index: 30;
+  overflow: hidden;
+  background: var(--ryn-surface-navigation);
+  box-shadow: 0 2px 4px var(--ryn-scrim-shadow-4);
+  color: var(--ryn-base-white);
+}
+.nav-top {
+  height: 40px; padding: 8px 16px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.nav-left { display: flex; align-items: center; gap: 16px; }
+.nav-right { display: flex; align-items: center; gap: 16px; }
+.engagement {
+  display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 4px;
+  background: var(--ryn-scrim-ink-6);
+}
+.tabs-container { margin-top: 16px; height: 28px; padding-top: 4px; }
+.tabs { display: flex; gap: 4px; padding-left: 4px; height: 24px; }
+.tab { position: relative; flex: none; display: flex; flex-direction: column; gap: 8px; }
+.tab .item { height: 20px; padding: 0 16px; color: var(--ryn-scrim-white-70); white-space: nowrap; }
+.tab.active .item { color: var(--ryn-base-white); }
+/* Active indicator sits at y=124 in Figma, below the clipped nav bar (ends at 120), so it is not visible in the design.
+   Kept in the DOM so it can be animated/revealed later. */
+.tab .active-bar { height: 2px; background: var(--ryn-base-white); visibility: hidden; }
+.tab.active .active-bar { visibility: visible; }
+
+/* ───────── sticky mini-score header (120–228; the old 8px white band under the nav bar was a bug — removed) ───────── */
+.score-header-band { display: none;
+  position: absolute; left: 0; top: calc(var(--sb) + 84px); width: 393px; height: 8px; z-index: 20;
+  background: var(--ryn-surface-background-variant);
+}
+.score-header {
+  position: absolute; left: 0; top: calc(var(--sb) + 84px); width: 393px; height: 108px; z-index: 20;
+  padding: 12px 8px;
+  background: var(--ryn-surface-background-variant);
+  box-shadow: inset 0 -0.5px 0 var(--ryn-stroke-default), 0 0 1px var(--ryn-scrim-shadow-4);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.match-status { color: var(--ryn-content-signal-red); white-space: pre; }
+/* long-chase variant: the red line wraps and the header grows by one 20 px line (108 → 128); the feed moves down with it */
+.long-need .match-status { white-space: pre-wrap; }
+.long-need .score-header { height: 128px; }
+.long-need .commentary-container { padding-top: 121px; }
+/* …and the stamp (50 / 100 / 4 / 6 / OUT) drops 8 px so its digits clear the first red line, which runs full width */
+.long-need .fx-stamp { top: calc(50% + 8px); }
+.score-info { display: flex; align-items: center; gap: 4px; height: 56px; }
+.score-main { width: 253px; display: flex; flex-direction: column; gap: 4px; }
+.team-score-row { display: flex; align-items: center; gap: 8px; height: 28px; }
+.score-ext { display: flex; gap: 12px; }
+.score-ext > div { width: 32px; display: flex; flex-direction: column; gap: 4px; text-align: center; }
+
+/* ───────── scrolling commentary ───────── */
+.scroller {
+  position: absolute; left: 0; top: calc(var(--sb) + 84px); width: 393px; height: calc(100% - var(--sb) - 84px); z-index: 10;
+  overflow-y: auto; overflow-x: hidden;
+  overflow-anchor: none; /* new balls keep the reader's position manually (Safari has no scroll anchoring) */
+  scrollbar-width: none;
+}
+.scroller::-webkit-scrollbar { display: none; }
+.commentary-container { padding-top: 101px; /* content starts at y=221, tucked 7px under the header */ }
+
+/* key stats */
+.key-stats-container {
+  height: 36px; padding: 8px;
+  display: flex; align-items: center; justify-content: space-between;
+  box-shadow: inset 0 -0.5px 0 var(--ryn-stroke-default);
+}
+.key-stats { display: flex; align-items: center; gap: 8px; height: 16px; }
+.pship { display: flex; gap: 4px; overflow: hidden; white-space: nowrap; }
+/* zero-width like the Figma line; the 0.5px stroke is painted in the half-pixel to its left */
+.vsep { position: relative; width: 0; height: 14px; flex: none; --vsep-color: var(--ryn-stroke-default); }
+.vsep::before { content: ''; position: absolute; left: -0.5px; top: 0; bottom: 0; width: 0.5px; background: var(--vsep-color); }
+.win-prob { display: flex; align-items: center; gap: 8px; }
+.win-prob .team { display: flex; align-items: center; gap: 4px; }
+.prob-bar { display: flex; gap: 2px; width: 60px; height: 5px; }
+.prob-bar .t1 { width: 38px; background: var(--team-green-g2); border-radius: 999px 0 0 999px; }
+.prob-bar .t2 { width: 20px; background: var(--team-blue-b2); border-radius: 0 999px 999px 0; }
+.more { display: flex; align-items: center; gap: 2px; padding: 2px 0; color: var(--ryn-content-hyperlink); }
+
+/* player stats */
+.player-stats-container { padding: 8px; }
+.player-stats { display: flex; flex-direction: column; gap: 16px; }
+.stats-block { display: flex; flex-direction: column; gap: 8px; }
+.table-header { display: flex; justify-content: space-between; height: 16px; }
+.stat-headers { display: flex; gap: 8px; padding-right: 24px; }
+.stat-headers span, .stats .v { width: 36px; text-align: right; }
+.table-rows { display: flex; flex-direction: column; gap: 12px; }
+.table-row { display: flex; gap: 4px; height: 20px; justify-content: space-between; }
+.player-name { flex: 0 1 150px; min-width: 0; white-space: nowrap; color: var(--ryn-content-hyperlink); }
+/* name+stats (386) overflow the 377 row; the name column gives way so stats sit under the headers */
+.stats { display: flex; align-items: center; gap: 8px; flex: none; font-size: 14px; line-height: 20px; }
+.stats .v { position: relative; top: 0.5px; }
+.stats .chev { color: var(--ryn-content-quaternary); }
+
+/* quick access */
+.quick-access {
+  height: 48px; padding: 8px;
+  display: flex; align-items: center; gap: 8px;
+  box-shadow: inset 0 0.5px 0 var(--ryn-stroke-default), inset 0 -0.5px 0 var(--ryn-stroke-default);
+  overflow-x: auto; scrollbar-width: none;
+}
+.quick-access::-webkit-scrollbar { display: none; }
+.qa-item {
+  flex: none; height: 32px; padding: 8px;
+  display: flex; align-items: center; gap: 4px;
+  box-shadow: inset 0 0 0 0.5px var(--ryn-stroke-emphasized); border-radius: 4px;
+  white-space: nowrap; color: var(--ryn-content-primary);
+}
+
+/* over separator */
+.over-separator {
+  height: 128px; padding: 8px 12px; overflow: hidden;
+  display: flex; flex-direction: column; gap: 8px;
+  background: var(--ryn-surface-subtle-variant);
+  box-shadow: inset 0 0.5px 0 var(--ryn-stroke-default), inset 0 -0.5px 0 var(--ryn-stroke-default);
+}
+.over-score-row { display: flex; align-items: center; justify-content: space-between; height: 16px; }
+.over-score { display: flex; align-items: center; gap: 8px; }
+.over-score .vsep { height: 16px; --vsep-color: var(--ryn-stroke-emphasized); }
+.over-timeline { display: flex; align-items: center; gap: 4px; }
+.over-timeline .balls { width: 140px; text-align: right; color: var(--ryn-content-secondary); }
+.r4 { color: var(--ryn-content-hyperlink); }
+.r6 { color: var(--ryn-content-signal-purple); }
+/* Figma 0.5px line: drawn in the half-pixel above its y; dash pattern is centred on the start point (offset −dash/2) */
+.dash { height: 0.5px; flex: none; margin: -0.5px 0 0; }
+.dash-3 { background: repeating-linear-gradient(90deg, var(--ryn-stroke-strong) 0 3px, transparent 3px 6px) -1.5px 0 / auto 100%; }
+.dash-2 { background: repeating-linear-gradient(90deg, var(--ryn-stroke-strong) 0 2px, transparent 2px 6px) -1px 0 / auto 100%; }
+.over-players { display: flex; align-items: center; justify-content: space-between; height: 48px; }
+.over-players .col { width: 184.5px; display: flex; flex-direction: column; gap: 8px; }
+.over-players .bat { padding: 4px 8px 4px 0; height: 48px; }
+.over-players .bowl { padding: 4px 0 4px 8px; height: 44px; }
+.over-players .vsep { height: 48px; --vsep-color: var(--ryn-stroke-emphasized); }
+.op-row { display: flex; justify-content: space-between; gap: 12px; color: var(--ryn-content-secondary); }
+.op-row .n { width: 106px; flex: none; }
+.over-footer { display: flex; align-items: center; gap: 16px; height: 16px; color: var(--ryn-content-hyperlink); }
+.over-footer a { display: flex; align-items: center; gap: 2px; }
+
+/* ball-by-ball */
+.bbb { padding: 8px; display: flex; flex-direction: column; gap: 12px; }
+.ball { display: flex; gap: 12px; }
+.ball-meta { width: 36px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ball-meta .num { width: 36px; text-align: center; }
+.ball-events { display: flex; flex-direction: column; gap: 8px; }
+.ball-event {
+  width: 20px; height: 20px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--ryn-base-white);
+}
+.ev-4 { background: var(--ryn-content-signal-blue); }
+.ev-f { background: var(--ryn-content-signal-yellow); }
+.ev-6 { background: var(--ryn-content-signal-purple); }
+.ev-w { background: var(--ryn-content-signal-red); }
+.rW { color: var(--ryn-content-signal-red); }
+.ev-h { background: var(--ryn-content-signal-green); }
+.ball-info { width: 329px; color: var(--ryn-content-secondary); }
+
+/* embeds */
+.embed { position: relative; background: var(--ryn-surface-background); border-radius: 4px; }
+.embed::after { /* Figma stroke draws above children */
+  content: ''; position: absolute; inset: 0; border-radius: 4px; pointer-events: none;
+  border: 1px solid var(--ryn-stroke-default);
+}
+.video-thumb {
+  position: relative; height: 211.65px; border-radius: 4px 4px 0 0; overflow: hidden;
+  background: url('assets/video-thumb.jpg') center / cover no-repeat;
+}
+.play-btn {
+  position: absolute; left: 170px; top: 87.3px; width: 37px; height: 37px; border-radius: 16px;
+  background: var(--ryn-scrim-black-75); color: var(--ryn-base-white);
+  display: flex; align-items: center; justify-content: center;
+}
+.premium {
+  position: absolute; background: var(--ryn-base-black); border-radius: 2px;
+  display: flex; align-items: center; justify-content: center;
+}
+.premium .dot { border-radius: 8px; background: var(--ryn-base-brand); color: var(--ryn-base-white); display: flex; align-items: center; justify-content: center; }
+.premium.lg { right: 6px; top: 6px; width: 16px; height: 12px; }
+.premium.lg .dot { width: 8px; height: 8px; }
+.premium.sm { right: 2px; top: 2px; width: 14px; height: 10px; }
+.premium.sm .dot { width: 6px; height: 6px; }
+.duration {
+  position: absolute; right: 6px; top: 184.1px; height: 20px; padding: 4px; border-radius: 2px;
+  background: var(--ryn-scrim-black-75); color: var(--ryn-base-white);
+}
+.live-tag {
+  position: absolute; left: 6px; top: 6px; height: 16px; padding: 2px 4px; border-radius: 999px;
+  display: flex; align-items: center; gap: 2px;
+  background: var(--ryn-content-signal-red); color: var(--ryn-base-white);
+}
+.live-dot { position: relative; width: 6px; height: 6px; }
+.live-dot::before { content: ''; position: absolute; left: -0.5px; top: -0.5px; width: 7px; height: 7px; border-radius: 50%; background: var(--ryn-scrim-white-70); }
+.live-dot::after { content: ''; position: absolute; left: 0.5px; top: 0.5px; width: 5px; height: 5px; border-radius: 50%; background: var(--ryn-base-white); }
+.video-info { height: 48px; padding: 8px; display: flex; align-items: center; }
+
+.article { height: 80px; display: flex; align-items: center; gap: 12px; padding-right: 12px; }
+.article-thumb {
+  position: relative; width: 98px; height: 80px; flex: none; border-radius: 4px 0 0 4px;
+  background: url('assets/article-thumb.png') center / cover no-repeat;
+}
+.article-info { width: 255px; display: flex; flex-direction: column; gap: 4px; }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* real device: hide the mock status-bar contents, the phone draws its own */
+html.device .status-bar > * { display: none; }
+
+/* ═════════ update animations ═════════ */
+
+/* score roll: each changed character gets a slot; the column slides up to the new character */
+.roll-slot { display: inline-block; overflow: hidden; vertical-align: top; }
+.roll-col { display: block; will-change: transform; }
+.roll-col > span { display: block; }
+
+/* header sheen: a tinted band flows across the header once (behind the text) */
+.sheen-wrap { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
+.sheen-band {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 60%;
+  background: var(--sheen); opacity: var(--sheen-o);
+  /* even fade in and out, like the first brand-green sheen (mask alpha only, no added colour) */
+  --wash: linear-gradient(90deg, transparent 0%, #000 50%, transparent 100%);
+  -webkit-mask-image: var(--wash); mask-image: var(--wash);
+}
+/* sweep tone = the ball. Strength per colour is matched (CIELAB ΔE vs white) to the first sheen —
+   brand green at 10% (scrim/positive) — plus a touch, so every ball reads as a gentle moving tint, never a stripe. */
+.sheen-wrap { --sheen: var(--ryn-scrim-positive); --sheen-o: 1; }
+.sheen-wrap.t-four { --sheen: var(--ryn-content-signal-blue); --sheen-o: 0.12; }
+.sheen-wrap.t-six  { --sheen: var(--ryn-content-signal-purple); --sheen-o: 0.09; }
+.sheen-wrap.t-wkt  { --sheen: var(--ryn-content-signal-red); --sheen-o: 0.085; }
+.sheen-wrap.t-gold { --sheen: var(--ryn-content-signal-yellow); --sheen-o: 0.125; }
+/* wicket v2: a touch stronger red sweep (11% vs 8.5%) */
+.sheen-wrap.t-wkt2 { --sheen: var(--ryn-content-signal-red); --sheen-o: 0.11; }
+.sheen-wrap.t-green { --sheen: var(--ryn-content-signal-green); --sheen-o: 0.1; }
+/* v2 · 4s and 6s: subtle — ΔE ≈ 5.5 vs white (milestone gold 12.5 % ≈ 8.9) */
+.sheen-wrap.t-four-s { --sheen: var(--ryn-content-signal-blue); --sheen-o: 0.074; }
+.sheen-wrap.t-six-s  { --sheen: var(--ryn-content-signal-purple); --sheen-o: 0.056; }
+.sheen-wrap.t-neutral { --sheen: var(--ryn-content-quaternary); --sheen-o: 0.22; }
+/* text shine: silver highlight clipped to the score / overs glyphs (stroke/strong — the cool silver grey) */
+#score, #overs { position: relative; }
+.shine {
+  position: absolute; left: 0; top: 0; white-space: nowrap; pointer-events: none;
+  color: var(--ryn-scrim-clear);
+  background-image: linear-gradient(90deg, var(--ryn-scrim-clear), var(--ryn-stroke-strong) 50%, var(--ryn-scrim-clear));
+  background-repeat: no-repeat;
+  -webkit-background-clip: text; background-clip: text;
+}
+
+/* milestone glimmer (same ball colour): a soft streak riding the wash + small twinkles */
+.glim-rider { position: absolute; top: 0; bottom: 0; left: 0; pointer-events: none; }
+.glim-streak {
+  position: absolute; top: -12px; bottom: -12px; width: 44px;
+  background: var(--sheen); filter: blur(14px); transform: skewX(-16deg); opacity: 0;
+}
+.glim-sparkle { position: absolute; fill: var(--sheen); pointer-events: none; }
+
+.entering { display: flex; flex-direction: column; gap: 12px; }
+
+/* ball chip: zero-width anchor after the overs, so the chip never moves anything else */
+.ball-flash { position: relative; flex: none; width: 0; height: 28px; }
+.bf-chip {
+  position: absolute; left: 4px; top: 2px; width: 24px; height: 24px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center; transform-origin: center;
+  font-size: 12px; line-height: 16px; font-weight: 700; color: var(--ryn-base-white);
+}
+/* rise: a window around the chip's spot with soft top/bottom fades (mask alpha only) */
+.bf-window {
+  position: absolute; left: 4px; top: -8px; width: 24px; height: 44px; pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 28%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 28%, #000 72%, transparent 100%);
+}
+.bf-window .bf-chip { left: 0; top: 10px; }
+/* 5b: identical to the feed's ball marker — 20px circle, 10/12 bold */
+.bf-chip.feed { width: 20px; height: 20px; border-radius: 12px; top: 4px; font-size: 10px; line-height: 12px; }
+.bf-window .bf-chip:not(.feed) { top: 10px; }
+.bf-chip.neutral { background: var(--ryn-content-signal-grey); color: var(--ryn-content-primary); box-shadow: inset 0 0 0 0.5px var(--ryn-stroke-emphasized); }
+/* dot ball: a 3.4 px circle, exactly centred — halfway between ● (4.3 px; 8.1 px in iOS San Francisco) and the bullet •
+   (2.3–2.6 px), measured at the marker's 10 px bold. Drawn, not typed, so it is the same size on every device. */
+.bf-chip.dot { font-size: 0; }
+.bf-chip.dot::before { content: ''; width: 3.4px; height: 3.4px; border-radius: 50%; background: currentColor; }
+.bf-chip.four { background: var(--ryn-content-signal-blue); }
+.bf-chip.six { background: var(--ryn-content-signal-purple); }
+.bf-chip.wkt { background: var(--ryn-content-signal-red); }
+/* extras: orange (tag/content/orange — "attention"), never the milestone gold; shape is a rounded tag, not a circle */
+.bf-chip.extra { background: var(--ryn-tag-content-orange); }
+.bf-chip.pill { width: auto; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
+/* square-marker iteration: every marker is a rectangle with 4px corners (runs, wicket and extras alike) */
+.bf-chip.sq { border-radius: 4px; }
+
+/* ═════════ moments ═════════ */
+/* milestone markers — same 20px marker; F gold (content/signal/yellow — "Fifty runs"), H green (content/signal/green — "Hundred runs") */
+.bf-chip.fifty { background: var(--ryn-content-signal-yellow); }
+.bf-chip.hundred { background: var(--ryn-content-signal-green); }
+
+.fx-wrap { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
+.fx-wrap.fx-front { z-index: 1; overflow: visible; }
+.fx-wrap.fx-beams { opacity: 0.22; }
+.fx-wrap.fx-faint { opacity: 0.09; }
+/* stadium wave */
+.fx-bar { position: absolute; bottom: 0; width: 3px; height: 40px; border-radius: 2px; transform-origin: bottom center; opacity: 0.32; }
+/* applause ripple */
+.fx-ring { position: absolute; width: 28px; height: 28px; border: 1.5px solid; border-radius: 50%; box-sizing: border-box; }
+/* ticker tape */
+.fx-tape { position: absolute; top: 0; width: 3px; height: 10px; border-radius: 1px; }
+/* floodlight beams */
+.fx-beam { position: absolute; top: -30%; left: 0; width: 70px; height: 160%; filter: blur(6px);
+  background: linear-gradient(90deg, var(--ryn-scrim-clear), var(--beam), var(--ryn-scrim-clear)); }
+/* milestone stamp */
+.fx-stamp { position: absolute; right: 20px; top: 50%; font-size: 92px; line-height: 92px; font-weight: 700; letter-spacing: -2px; }
+/* milestone iteration: wash in the milestone colour, building from ~30 % of the width to the right edge */
+.fx-wash { position: absolute; inset: 0; background: var(--ms);
+  -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 100%); mask-image: linear-gradient(90deg, transparent 30%, #000 100%); }
+/* v2 · milestone board: takes the CRR / RRR / TAR spot (right 8, the 56px score row) while they step aside */
+.ms-board { position: absolute; right: 8px; top: 40px; height: 56px; display: flex; flex-direction: column;
+  align-items: flex-end; justify-content: center; gap: 2px; pointer-events: none; }
+.ms-board .ms-num { color: var(--ms); font-weight: 700; letter-spacing: -1px; }
+.ms-board.number .ms-num { font-size: 36px; line-height: 36px; }
+.ms-board.name .ms-num { font-size: 28px; line-height: 28px; }
+.ms-board .ms-who { color: var(--ryn-content-secondary); white-space: nowrap; }
+/* wicket: sinking wash — heavier towards the bottom — and the line it leaves on the bottom edge */
+.fx-sink { position: absolute; inset: 0; background: var(--ryn-content-signal-red);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 85%); mask-image: linear-gradient(180deg, transparent 0%, #000 85%); }
+.fx-sink-line { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ryn-content-signal-red); }
+/* wicket: lights dim */
+.fx-dim { position: absolute; inset: 0; background: var(--ryn-scrim-ink-6); }
+/* wicket: bails */
+.fx-bail { position: absolute; width: 10px; height: 3px; border-radius: 2px; background: var(--ryn-content-secondary); }
+/* confetti paper: outer piece drifts + turns; inner face flutters (scaleY) to catch the light */
+.fx-paper { position: absolute; top: 0; }
+.fx-paper > span { display: block; width: 100%; height: 100%; border-radius: 0.5px; }
+/* wicket: character face in the stamp's spot — one colour (content/signal/red), white only for eye highlights */
+.fx-wrap.fx-sad { opacity: 0.15; }
+.fx-face { position: absolute; right: 18px; top: 50%; display: block; color: var(--ryn-content-signal-red); }
+.k-face { display: block; overflow: visible; fill: currentColor; }
+.k-face .k-ink { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.k-face .k-hl { fill: var(--ryn-base-white); }
+.k-face .k-blush { opacity: 0.6; }
+.k-face .k-eyes, .k-face .k-tear, .k-face .k-mouth-wob, .k-face .k-brows-sad { transform-box: fill-box; }
