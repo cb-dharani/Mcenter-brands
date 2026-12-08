@@ -46,7 +46,7 @@ Full version history: `docs/HISTORY.md`. Links, folders, servers, deploy, Figma 
 Done 14 Oct: 5b screens, `ball-marker` (incl. F/H), moment mocks (50/100/wicket), dev-handoff section. It documents the
 **locked** behaviour — update it once the milestone/boundary iterations on the central link are locked.
 
-## GitHub — https://github.com/cb-dharani/cricbuzz-live-tab (private, `main`, 8 Dec)
+## GitHub — https://github.com/cb-dharani/Mcenter-brands (PUBLIC, `main`, remote `origin`, 8 Dec)
 - Whole project; Vercel is not Git-connected (CLI deploys per folder). Commit + push after changes. Never commit `.vercel/` / `.env*`.
 
 ## Rules for working here

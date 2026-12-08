@@ -17,7 +17,9 @@
 
 Vercel: account **cb-dharani**, projects `cricbuzz-live-tab` and `cricbuzz-live-tab-moments`, public.
 
-**GitHub (8 Dec): https://github.com/cb-dharani/cricbuzz-live-tab** — private, branch `main`, the whole project folder.
+**GitHub (8 Dec): https://github.com/cb-dharani/Mcenter-brands** — **public** (the designer's choice), branch `main`, the whole
+project folder; git remote `origin`. An earlier private copy, https://github.com/cb-dharani/cricbuzz-live-tab, is remote
+`cricbuzz-live-tab` and is no longer pushed to. Creating a repo in the `cricbuzz` org needs an org admin (members can't).
 Vercel projects are NOT connected to it (each build deploys from its own folder with the CLI, as before); commit + push after
 each deploy. Left out by the root `.gitignore`: `.vercel/` + `.env*` (CLI links / OIDC tokens), `node_modules/`, `.venv/`,
 `motion-studio/out/` (rendered videos) and `motion-studio/x-launch/3d/packs/` (268 MB third-party pack, over GitHub's limit).
